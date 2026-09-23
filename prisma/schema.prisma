@@ -1,0 +1,311 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+//
+// PLATFORM
+//
+
+model PlatformUser {
+  id           String       @id @default(uuid()) @db.Uuid
+  name         String
+  email        String       @unique
+  passwordHash String
+  role         PlatformRole @default(OWNER)
+
+  reviewedCompanies Company[] @relation("CompanyReviewedBy")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+//
+// COMPANIES / TENANTS
+//
+
+model Company {
+  id      String  @id @default(uuid()) @db.Uuid
+  name    String
+  slug    String  @unique @db.VarChar(30)
+  email   String
+  phone   String?
+  website String?
+  logoUrl String?
+
+  status          CompanyStatus   @default(PENDING)
+  screeningStatus ScreeningStatus @default(PENDING)
+
+  reviewedById String?       @db.Uuid
+  reviewedBy   PlatformUser? @relation("CompanyReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  reviewedAt DateTime?
+  reviewNote String?
+
+  users            CompanyUser[]
+  employees        Employee[]
+  verificationLogs VerificationLog[]
+  slugScreenings   SlugScreening[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  idCards   IdCard[]
+
+  @@index([status])
+  @@index([screeningStatus])
+}
+
+//
+// COMPANY USERS
+//
+
+model CompanyUser {
+  id           String          @id @default(uuid()) @db.Uuid
+  companyId    String          @db.Uuid
+  name         String
+  email        String
+  passwordHash String
+  role         CompanyUserRole @default(ADMIN)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, email])
+  @@index([companyId])
+}
+
+//
+// EMPLOYEES
+//
+
+model Employee {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @db.Uuid
+  employeeId  String
+  fullName    String
+  photoUrl    String?
+  department  String
+  designation String
+  joiningDate DateTime
+  status      EmployeeStatus @default(ACTIVE)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  idCards          IdCard[]
+  verificationLogs VerificationLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, employeeId])
+  @@index([companyId])
+  @@index([companyId, status])
+}
+
+//
+// ID CARDS
+//
+
+model IdCard {
+  id                String @id @default(uuid()) @db.Uuid
+  companyId         String @db.Uuid
+  employeeId        String @db.Uuid
+  verificationToken String @unique @db.VarChar(64)
+
+  issueDate     DateTime     @default(now())
+  status        IdCardStatus @default(ACTIVE)
+  revokedAt     DateTime?
+  revokedReason String?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  verificationLogs VerificationLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@index([employeeId, status])
+}
+
+//
+// VERIFICATION LOGS
+//
+
+model VerificationLog {
+  id String @id @default(uuid()) @db.Uuid
+
+  companyId  String? @db.Uuid
+  employeeId String? @db.Uuid
+  idCardId   String? @db.Uuid
+
+  result VerificationResult
+
+  scannedAt DateTime @default(now())
+
+  ipAddress String?
+  userAgent String?
+
+  company  Company?  @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  idCard   IdCard?   @relation(fields: [idCardId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([companyId, scannedAt])
+  @@index([idCardId])
+  @@index([employeeId])
+}
+
+//
+// TECHNICAL RESERVED SLUGS
+//
+// These can never be used by a company.
+//
+
+model ReservedSlug {
+  id     String           @id @default(uuid()) @db.Uuid
+  value  String           @unique @db.VarChar(30)
+  type   ReservedSlugType
+  reason String?
+  active Boolean          @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([value, active])
+}
+
+//
+// PROTECTED / TRADEMARK / BRAND TERMS
+//
+// These are screening signals.
+// They are NOT automatic legal decisions.
+//
+
+model ProtectedTerm {
+  id        String             @id @default(uuid()) @db.Uuid
+  term      String             @unique
+  type      ProtectedTermType
+  matchType ProtectedMatchType
+  reason    String?
+  source    String?
+  active    Boolean            @default(true)
+
+  screenings SlugScreening[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([term, active])
+}
+
+//
+// SLUG SCREENING RESULTS
+//
+
+model SlugScreening {
+  id        String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+
+  requestedSlug String
+
+  matchedTermId String? @db.Uuid
+  matchedText   String
+
+  matchType ScreeningMatchType
+  severity  ScreeningSeverity
+  source    String?
+
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  matchedTerm ProtectedTerm? @relation(fields: [matchedTermId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([companyId])
+  @@index([severity])
+}
+
+//
+// ENUMS
+//
+
+enum PlatformRole {
+  OWNER
+}
+
+enum CompanyUserRole {
+  OWNER
+  ADMIN
+}
+
+enum CompanyStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+enum ScreeningStatus {
+  PENDING
+  CLEAR
+  FLAGGED
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum IdCardStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum VerificationResult {
+  VERIFIED
+  EMPLOYEE_INACTIVE
+  INVALID_ID_CARD
+  INVALID_ID
+}
+
+enum ReservedSlugType {
+  PLATFORM
+  SYSTEM
+}
+
+enum ProtectedTermType {
+  TRADEMARK
+  BRAND
+  GOVERNMENT
+  PROTECTED
+  OTHER
+}
+
+enum ProtectedMatchType {
+  EXACT
+  CONTAINS
+  PREFIX
+  SUFFIX
+}
+
+enum ScreeningMatchType {
+  EXACT
+  CONTAINS
+  PREFIX
+  SUFFIX
+}
+
+enum ScreeningSeverity {
+  LOW
+  MEDIUM
+  HIGH
+}
