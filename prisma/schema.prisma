@@ -18,7 +18,8 @@ model PlatformUser {
   passwordHash String
   role         PlatformRole @default(OWNER)
 
-  reviewedCompanies Company[] @relation("CompanyReviewedBy")
+  reviewedCompanies Company[]        @relation("CompanyReviewedBy")
+  refreshSessions   RefreshSession[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -71,7 +72,8 @@ model CompanyUser {
   passwordHash String
   role         CompanyUserRole @default(ADMIN)
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  refreshSessions RefreshSession[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -308,4 +310,27 @@ enum ScreeningSeverity {
   LOW
   MEDIUM
   HIGH
+}
+
+model RefreshSession {
+  id String @id @default(uuid()) @db.Uuid
+
+  platformUserId String? @db.Uuid
+  companyUserId  String? @db.Uuid
+
+  jti       String @unique
+  tokenHash String
+
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  platformUser PlatformUser? @relation(fields: [platformUserId], references: [id], onDelete: Cascade)
+  companyUser  CompanyUser?  @relation(fields: [companyUserId], references: [id], onDelete: Cascade)
+
+  @@index([platformUserId])
+  @@index([companyUserId])
+  @@index([tokenHash])
 }
