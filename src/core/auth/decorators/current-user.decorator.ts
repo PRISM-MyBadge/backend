@@ -1,6 +1,6 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
-import { PlatformRole } from '../../generated/prisma/client.js';
+import { PlatformRole } from '../../../generated/prisma/client.js';
 
 import { AuthTokenType } from '../types/auth-token-type.enum.js';
 

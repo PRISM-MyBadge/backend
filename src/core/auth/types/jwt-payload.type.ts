@@ -1,4 +1,4 @@
-import { PlatformRole } from '../../generated/prisma/client.js';
+import { PlatformRole } from '../../../generated/prisma/client.js';
 
 import { AuthTokenType } from './auth-token-type.enum.js';
 

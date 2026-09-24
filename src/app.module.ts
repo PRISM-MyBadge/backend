@@ -2,8 +2,8 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import Joi from 'joi';
 
-import { AuthModule } from './auth/auth.module.js';
-import { PlatformModule } from './platform/platform.module.js';
+import { AuthModule } from './core/auth/auth.module.js';
+import { PlatformModule } from './core/platform/platform.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
