@@ -4,8 +4,8 @@ import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 
-import { PlatformRole } from '../generated/prisma/client.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PlatformRole } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
 
 import type { LoginDto } from './dto/login.dto.js';
 import { AuthTokenType } from './types/auth-token-type.enum.js';

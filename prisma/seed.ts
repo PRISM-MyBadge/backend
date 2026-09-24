@@ -6,6 +6,8 @@ import { PrismaPg } from '@prisma/adapter-pg';
 
 import {
   PrismaClient,
+  ProtectedMatchType,
+  ProtectedTermType,
   ReservedSlugType,
 } from '../src/generated/prisma/client.js';
 
@@ -107,6 +109,63 @@ async function main() {
   }
 
   console.log(`Reserved slugs ready: ${reservedSlugs.length}`);
+
+  // Protected terms
+  const protectedTerms = [
+    {
+      term: 'google',
+      type: ProtectedTermType.TRADEMARK,
+      matchType: ProtectedMatchType.EXACT,
+      reason: 'Development screening example',
+      source: 'Development seed',
+    },
+    {
+      term: 'microsoft',
+      type: ProtectedTermType.TRADEMARK,
+      matchType: ProtectedMatchType.EXACT,
+      reason: 'Development screening example',
+      source: 'Development seed',
+    },
+    {
+      term: 'facebook',
+      type: ProtectedTermType.BRAND,
+      matchType: ProtectedMatchType.EXACT,
+      reason: 'Development screening example',
+      source: 'Development seed',
+    },
+    {
+      term: 'nepal',
+      type: ProtectedTermType.GOVERNMENT,
+      matchType: ProtectedMatchType.EXACT,
+      reason: 'Development screening example',
+      source: 'Development seed',
+    },
+  ];
+
+  for (const protectedTerm of protectedTerms) {
+    await prisma.protectedTerm.upsert({
+      where: {
+        term: protectedTerm.term,
+      },
+      update: {
+        type: protectedTerm.type,
+        matchType: protectedTerm.matchType,
+        reason: protectedTerm.reason,
+        source: protectedTerm.source,
+        active: true,
+      },
+      create: {
+        term: protectedTerm.term,
+        type: protectedTerm.type,
+        matchType: protectedTerm.matchType,
+        reason: protectedTerm.reason,
+        source: protectedTerm.source,
+        active: true,
+      },
+    });
+  }
+
+  console.log(`Protected terms ready: ${protectedTerms.length}`);
 }
 
 main()

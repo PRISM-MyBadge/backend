@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 
-import { PlatformRole } from '../../generated/prisma/client.js';
+import { PlatformRole } from '../../../generated/prisma/client.js';
 
 import type { AuthenticatedUser } from '../decorators/current-user.decorator.js';
 
