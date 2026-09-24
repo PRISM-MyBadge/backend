@@ -3,7 +3,11 @@ import 'dotenv/config';
 import * as bcrypt from 'bcrypt';
 
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../src/generated/prisma/client.js';
+
+import {
+  PrismaClient,
+  ReservedSlugType,
+} from '../src/generated/prisma/client.js';
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -18,6 +22,10 @@ const adapter = new PrismaPg({
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
+  // --------------------------------------------------
+  // Platform owner
+  // --------------------------------------------------
+
   const email = 'owner@mybadge.online';
   const password = 'ChangeMe123!';
 
@@ -41,6 +49,64 @@ async function main() {
   });
 
   console.log(`Platform owner ready: ${owner.email}`);
+
+  // --------------------------------------------------
+  // Reserved slugs
+  // --------------------------------------------------
+
+  const reservedSlugs = [
+    {
+      value: 'admin',
+      type: ReservedSlugType.PLATFORM,
+      reason: 'Platform administration route',
+    },
+    {
+      value: 'api',
+      type: ReservedSlugType.SYSTEM,
+      reason: 'Backend API route',
+    },
+    {
+      value: 'www',
+      type: ReservedSlugType.SYSTEM,
+      reason: 'Reserved infrastructure hostname',
+    },
+    {
+      value: 'platform',
+      type: ReservedSlugType.PLATFORM,
+      reason: 'Platform owner area',
+    },
+    {
+      value: 'docs',
+      type: ReservedSlugType.SYSTEM,
+      reason: 'Documentation route',
+    },
+    {
+      value: 'login',
+      type: ReservedSlugType.SYSTEM,
+      reason: 'Authentication route',
+    },
+  ];
+
+  for (const reservedSlug of reservedSlugs) {
+    await prisma.reservedSlug.upsert({
+      where: {
+        value: reservedSlug.value,
+      },
+      update: {
+        type: reservedSlug.type,
+        reason: reservedSlug.reason,
+        active: true,
+      },
+      create: {
+        value: reservedSlug.value,
+        type: reservedSlug.type,
+        reason: reservedSlug.reason,
+        active: true,
+      },
+    });
+  }
+
+  console.log(`Reserved slugs ready: ${reservedSlugs.length}`);
 }
 
 main()
