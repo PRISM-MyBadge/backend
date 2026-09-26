@@ -3,13 +3,18 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
-
-import { PlatformRole } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-
-import type { LoginDto } from './dto/login.dto.js';
 import { AuthTokenType } from './types/auth-token-type.enum.js';
 import type { StringValue } from 'ms';
+
+import {
+  CompanyStatus,
+  CompanyUserRole,
+  PlatformRole,
+} from '../../generated/prisma/client.js';
+
+import type { PlatformLoginDto } from './dto/platform-login.dto.js';
+import type { CompanyLoginDto } from './dto/company-login.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -19,8 +24,9 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
-  async loginPlatform(loginDto: LoginDto) {
-    const { email, password } = loginDto;
+  async loginPlatform(platformLoginDto: PlatformLoginDto) {
+    const email = platformLoginDto.email.trim().toLowerCase();
+    const password = platformLoginDto.password;
 
     const platformUser = await this.prisma.platformUser.findUnique({
       where: { email },
@@ -235,5 +241,220 @@ export class AuthService {
     };
 
     return value * multipliers[unit];
+  }
+
+  async loginCompany(loginDto: CompanyLoginDto) {
+    const email = loginDto.email.trim().toLowerCase();
+    const password = loginDto.password;
+
+    const companyUser = await this.prisma.companyUser.findUnique({
+      where: {
+        email,
+      },
+      include: {
+        company: true,
+      },
+    });
+
+    if (!companyUser) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const passwordValid = await bcrypt.compare(
+      password,
+      companyUser.passwordHash,
+    );
+
+    if (!passwordValid) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (companyUser?.company?.status !== CompanyStatus.ACTIVE) {
+      throw new UnauthorizedException('Company account is not active');
+    }
+
+    return this.createCompanyTokens(companyUser);
+  }
+
+  async refreshCompany(refreshToken: string) {
+    let payload: {
+      sub: string;
+      companyId: string;
+      type: AuthTokenType;
+      role: CompanyUserRole;
+      jti: string;
+    };
+
+    try {
+      payload = await this.jwtService.verifyAsync(refreshToken, {
+        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (
+      payload.type !== AuthTokenType.COMPANY ||
+      !payload.jti ||
+      !payload.companyId
+    ) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const session = await this.prisma.refreshSession.findUnique({
+      where: {
+        jti: payload.jti,
+      },
+    });
+
+    if (!session) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (session.revokedAt) {
+      throw new UnauthorizedException('Refresh token has been revoked');
+    }
+
+    if (session.expiresAt <= new Date()) {
+      throw new UnauthorizedException('Refresh token expired');
+    }
+
+    if (session.companyUserId !== payload.sub) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const tokenMatches = await bcrypt.compare(refreshToken, session.tokenHash);
+
+    if (!tokenMatches) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const companyUser = await this.prisma.companyUser.findUnique({
+      where: {
+        id: payload.sub,
+      },
+      include: {
+        company: true,
+      },
+    });
+
+    if (!companyUser) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (companyUser.companyId !== payload.companyId) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (companyUser.company.status !== CompanyStatus.ACTIVE) {
+      throw new UnauthorizedException('Company account is not active');
+    }
+
+    await this.prisma.refreshSession.update({
+      where: {
+        id: session.id,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+
+    return this.createCompanyTokens(companyUser);
+  }
+
+  private async createCompanyTokens(companyUser: {
+    id: string;
+    companyId: string;
+    role: CompanyUserRole;
+  }) {
+    const accessJti = randomUUID();
+    const refreshJti = randomUUID();
+
+    const accessToken = await this.jwtService.signAsync({
+      sub: companyUser.id,
+      companyId: companyUser.companyId,
+      type: AuthTokenType.COMPANY,
+      role: companyUser.role,
+      jti: accessJti,
+    });
+
+    const refreshToken = await this.jwtService.signAsync(
+      {
+        sub: companyUser.id,
+        companyId: companyUser.companyId,
+        type: AuthTokenType.COMPANY,
+        role: companyUser.role,
+        jti: refreshJti,
+      },
+      {
+        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+
+        expiresIn: this.configService.getOrThrow<StringValue>(
+          'JWT_REFRESH_EXPIRES_IN',
+        ),
+      },
+    );
+
+    const tokenHash = await bcrypt.hash(refreshToken, 12);
+
+    const refreshExpiresIn = this.configService.getOrThrow<string>(
+      'JWT_REFRESH_EXPIRES_IN',
+    );
+
+    const expiresAt = new Date(
+      Date.now() + this.parseDurationToMilliseconds(refreshExpiresIn),
+    );
+
+    await this.prisma.refreshSession.create({
+      data: {
+        companyUserId: companyUser.id,
+        jti: refreshJti,
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+    };
+  }
+
+  async getCompanyCurrentUser(userId: string) {
+    const user = await this.prisma.companyUser.findUnique({
+      where: {
+        id: userId,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        companyId: true,
+
+        company: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            email: true,
+            logoUrl: true,
+            status: true,
+          },
+        },
+
+        createdAt: true,
+      },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('User no longer exists');
+    }
+
+    if (user.company.status !== CompanyStatus.ACTIVE) {
+      throw new UnauthorizedException('Company account is not active');
+    }
+
+    return user;
   }
 }

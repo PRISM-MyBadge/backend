@@ -1,6 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+
+import {
+  CompanyStatus,
+  ScreeningStatus,
+} from '../../generated/prisma/client.js';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
+
+import type { ReviewCompanyDto } from './dto/review-company.dto.js';
 
 @Injectable()
 export class PlatformService {
@@ -21,5 +32,234 @@ export class PlatformService {
     });
 
     return user;
+  }
+
+  async getCompanies() {
+    return this.prisma.company.findMany({
+      orderBy: {
+        createdAt: 'desc',
+      },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        email: true,
+        phone: true,
+        website: true,
+        logoUrl: true,
+        status: true,
+        screeningStatus: true,
+        reviewedAt: true,
+        reviewNote: true,
+        createdAt: true,
+        updatedAt: true,
+
+        _count: {
+          select: {
+            users: true,
+            employees: true,
+            idCards: true,
+            verificationLogs: true,
+          },
+        },
+      },
+    });
+  }
+
+  async getCompany(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: {
+        id: companyId,
+      },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        email: true,
+        phone: true,
+        website: true,
+        logoUrl: true,
+        status: true,
+        screeningStatus: true,
+        reviewedAt: true,
+        reviewNote: true,
+        createdAt: true,
+        updatedAt: true,
+
+        reviewedBy: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+
+        users: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            createdAt: true,
+          },
+        },
+
+        slugScreenings: {
+          orderBy: {
+            createdAt: 'desc',
+          },
+          select: {
+            id: true,
+            requestedSlug: true,
+            matchedText: true,
+            matchType: true,
+            severity: true,
+            source: true,
+            createdAt: true,
+
+            matchedTerm: {
+              select: {
+                id: true,
+                term: true,
+                type: true,
+                matchType: true,
+                reason: true,
+                source: true,
+              },
+            },
+          },
+        },
+
+        _count: {
+          select: {
+            employees: true,
+            idCards: true,
+            verificationLogs: true,
+          },
+        },
+      },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Company not found');
+    }
+
+    return company;
+  }
+
+  async reviewCompany(
+    companyId: string,
+    platformUserId: string,
+    reviewCompanyDto: ReviewCompanyDto,
+  ) {
+    const company = await this.prisma.company.findUnique({
+      where: {
+        id: companyId,
+      },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Company not found');
+    }
+
+    const { status, note } = reviewCompanyDto;
+
+    if (status !== CompanyStatus.ACTIVE && status !== CompanyStatus.REJECTED) {
+      throw new BadRequestException(
+        'Company can only be approved or rejected during review',
+      );
+    }
+
+    if (company.status !== CompanyStatus.PENDING) {
+      throw new BadRequestException(
+        `Company cannot be reviewed because its current status is ${company.status}`,
+      );
+    }
+
+    const updatedCompany = await this.prisma.company.update({
+      where: {
+        id: companyId,
+      },
+      data: {
+        status,
+        reviewedById: platformUserId,
+        reviewedAt: new Date(),
+        reviewNote: note ?? null,
+
+        ...(status === CompanyStatus.ACTIVE
+          ? {
+              screeningStatus:
+                company.screeningStatus === ScreeningStatus.PENDING
+                  ? ScreeningStatus.CLEAR
+                  : company.screeningStatus,
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        status: true,
+        screeningStatus: true,
+        reviewedAt: true,
+        reviewNote: true,
+      },
+    });
+
+    return {
+      message:
+        status === CompanyStatus.ACTIVE
+          ? 'Company approved successfully'
+          : 'Company rejected successfully',
+      company: updatedCompany,
+    };
+  }
+
+  async suspendCompany(
+    companyId: string,
+    platformUserId: string,
+    note?: string,
+  ) {
+    const company = await this.prisma.company.findUnique({
+      where: {
+        id: companyId,
+      },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Company not found');
+    }
+
+    if (company.status !== CompanyStatus.ACTIVE) {
+      throw new BadRequestException(
+        `Only active companies can be suspended. Current status is ${company.status}`,
+      );
+    }
+
+    const updatedCompany = await this.prisma.company.update({
+      where: {
+        id: companyId,
+      },
+      data: {
+        status: CompanyStatus.SUSPENDED,
+        reviewedById: platformUserId,
+        reviewedAt: new Date(),
+        reviewNote: note ?? null,
+      },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        status: true,
+        screeningStatus: true,
+        reviewedAt: true,
+        reviewNote: true,
+      },
+    });
+
+    return {
+      message: 'Company suspended successfully',
+      company: updatedCompany,
+    };
   }
 }

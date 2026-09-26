@@ -25,7 +25,7 @@ const prisma = new PrismaClient({ adapter });
 
 async function main() {
   // --------------------------------------------------
-  // Platform owner
+  // Platform owner, Company and CompanyUser
   // --------------------------------------------------
 
   const email = 'owner@mybadge.online';
@@ -51,6 +51,54 @@ async function main() {
   });
 
   console.log(`Platform owner ready: ${owner.email}`);
+
+  // company
+  const company = await prisma.company.upsert({
+    where: {
+      slug: 'mybadge',
+    },
+    update: {
+      name: 'MyBadge',
+      email: 'company@mybadge.online',
+      phone: '+1234567890',
+      website: 'https://mybadge.online',
+      status: 'ACTIVE',
+      screeningStatus: 'CLEAR',
+    },
+    create: {
+      name: 'MyBadge',
+      slug: 'mybadge',
+      email: 'company@mybadge.online',
+      phone: '+1234567890',
+      website: 'https://mybadge.online',
+      status: 'ACTIVE',
+      screeningStatus: 'CLEAR',
+    },
+  });
+
+  console.log(`Company ready: ${company.name}`);
+
+  // company user
+  const companyUser = await prisma.companyUser.upsert({
+    where: {
+      email: 'user@mybadge.online',
+    },
+    update: {
+      name: 'MyBadge Company Owner',
+      passwordHash,
+      companyId: company.id,
+      role: 'OWNER',
+    },
+    create: {
+      name: 'MyBadge Company Owner',
+      email: 'user@mybadge.online',
+      passwordHash,
+      companyId: company.id,
+      role: 'OWNER',
+    },
+  });
+
+  console.log(`Company user ready: ${companyUser.email}`);
 
   // --------------------------------------------------
   // Reserved slugs
@@ -110,7 +158,10 @@ async function main() {
 
   console.log(`Reserved slugs ready: ${reservedSlugs.length}`);
 
+  // --------------------------------------------------
   // Protected terms
+  // --------------------------------------------------
+
   const protectedTerms = [
     {
       term: 'google',
