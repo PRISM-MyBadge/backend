@@ -33,7 +33,7 @@ model Company {
   id      String  @id @default(uuid()) @db.Uuid
   name    String
   slug    String  @unique @db.VarChar(30)
-  email   String
+  email   String?
   phone   String?
   website String?
   logoUrl String?
@@ -68,7 +68,7 @@ model CompanyUser {
   id           String          @id @default(uuid()) @db.Uuid
   companyId    String          @db.Uuid
   name         String
-  email        String
+  email        String          @unique
   passwordHash String
   role         CompanyUserRole @default(ADMIN)
 
@@ -78,7 +78,6 @@ model CompanyUser {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([companyId, email])
   @@index([companyId])
 }
 
@@ -106,6 +105,7 @@ model Employee {
   updatedAt DateTime @updatedAt
 
   @@unique([companyId, employeeId])
+  @@unique([companyId, id])
   @@index([companyId])
   @@index([companyId, status])
 }
@@ -127,7 +127,7 @@ model IdCard {
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [companyId, employeeId], references: [companyId, id], onDelete: Restrict)
 
   verificationLogs VerificationLog[]
 

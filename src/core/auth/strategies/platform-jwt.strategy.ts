@@ -4,10 +4,10 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 
 import { AuthTokenType } from '../types/auth-token-type.enum.js';
-import type { JwtPayload } from '../types/jwt-payload.type.js';
+import type { PlatformJwtPayload } from '../types/platform-jwt-payload.type.js';
 
 @Injectable()
-export class JwtStrategy extends PassportStrategy(Strategy) {
+export class PlatformJwtStrategy extends PassportStrategy(Strategy) {
   constructor(configService: ConfigService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -16,7 +16,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: JwtPayload) {
+  validate(payload: PlatformJwtPayload) {
     if (payload.type !== AuthTokenType.PLATFORM) {
       throw new UnauthorizedException('Invalid access token');
     }

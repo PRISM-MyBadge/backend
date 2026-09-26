@@ -47,11 +47,14 @@ export class CompanyService {
     const passwordHash = await bcrypt.hash(createCompanyDto.ownerPassword, 12);
 
     const result = await this.prisma.$transaction(async (tx) => {
+      const companyEmail = createCompanyDto.email.trim().toLowerCase();
+      const ownerEmail = createCompanyDto.ownerEmail.trim().toLowerCase();
+
       const company = await tx.company.create({
         data: {
           name: createCompanyDto.name,
           slug,
-          email: createCompanyDto.email,
+          email: companyEmail,
           phone: createCompanyDto.contact,
           website: createCompanyDto.website,
           status: CompanyStatus.PENDING,
@@ -63,7 +66,7 @@ export class CompanyService {
         data: {
           companyId: company.id,
           name: createCompanyDto.ownerName,
-          email: createCompanyDto.ownerEmail,
+          email: ownerEmail,
           passwordHash,
           role: 'OWNER',
         },

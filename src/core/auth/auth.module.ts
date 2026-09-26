@@ -5,9 +5,12 @@ import { PassportModule } from '@nestjs/passport';
 
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { PlatformJwtAuthGuard } from './guards/platform-jwt-auth.guard.js';
+import { PlatformJwtStrategy } from './strategies/platform-jwt.strategy.js';
 import { PlatformOwnerGuard } from './guards/platform-owner.guard.js';
-import { JwtStrategy } from './strategies/jwt.strategy.js';
+import { CompanyJwtAuthGuard } from './guards/company-jwt-auth.guard.js';
+import { CompanyJwtStrategy } from './strategies/company-jwt.strategy.js';
+import { CompanyRoleGuard } from './guards/company-role.guard.js';
 
 import type { StringValue } from 'ms';
 
@@ -33,8 +36,21 @@ import type { StringValue } from 'ms';
 
   controllers: [AuthController],
 
-  providers: [AuthService, JwtStrategy, JwtAuthGuard, PlatformOwnerGuard],
+  providers: [
+    AuthService,
+    PlatformOwnerGuard,
+    PlatformJwtStrategy,
+    PlatformJwtAuthGuard,
+    CompanyJwtStrategy,
+    CompanyJwtAuthGuard,
+    CompanyRoleGuard,
+  ],
 
-  exports: [JwtAuthGuard, PlatformOwnerGuard],
+  exports: [
+    PlatformJwtAuthGuard,
+    PlatformOwnerGuard,
+    CompanyJwtAuthGuard,
+    CompanyRoleGuard,
+  ],
 })
 export class AuthModule {}

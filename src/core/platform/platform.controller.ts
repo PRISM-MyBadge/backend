@@ -12,7 +12,7 @@ import {
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/decorators/current-user.decorator.js';
 
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { PlatformJwtAuthGuard } from '../auth/guards/platform-jwt-auth.guard.js';
 import { PlatformOwnerGuard } from '../auth/guards/platform-owner.guard.js';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { PlatformService } from './platform.service.js';
@@ -21,7 +21,7 @@ import { SuspendCompanyDto } from './dto/suspend-company.dto.js';
 
 @Controller('platform')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, PlatformOwnerGuard)
+@UseGuards(PlatformJwtAuthGuard, PlatformOwnerGuard)
 export class PlatformController {
   constructor(private readonly platformService: PlatformService) {}
 
