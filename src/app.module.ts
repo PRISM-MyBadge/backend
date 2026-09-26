@@ -6,6 +6,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthModule } from './core/auth/auth.module.js';
 import { PlatformModule } from './core/platform/platform.module.js';
 import { CompanyModule } from './core/company/company.module.js';
+import { EmployeeModule } from './core/employee/employee.module.js';
 
 @Module({
   imports: [
@@ -30,6 +31,12 @@ import { CompanyModule } from './core/company/company.module.js';
         JWT_REFRESH_EXPIRES_IN: Joi.string().required(),
 
         FRONTEND_URL: Joi.string().uri().required(),
+
+        PAGINATION_DEFAULT_PAGE: Joi.number().integer().min(1).default(1),
+
+        PAGINATION_DEFAULT_LIMIT: Joi.number().integer().min(1).default(20),
+
+        PAGINATION_MAX_LIMIT: Joi.number().integer().min(1).default(100),
       }),
     }),
 
@@ -37,6 +44,7 @@ import { CompanyModule } from './core/company/company.module.js';
     AuthModule,
     PlatformModule,
     CompanyModule,
+    EmployeeModule,
   ],
 })
 export class AppModule {}

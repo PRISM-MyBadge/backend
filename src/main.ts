@@ -1,8 +1,11 @@
+import helmet from 'helmet';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import helmet from 'helmet';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
+import { Reflector } from '@nestjs/core';
 
 import { AppModule } from './app.module.js';
 
@@ -25,6 +28,11 @@ async function bootstrap() {
       transform: true,
     }),
   );
+
+  // Response interceptor
+  app.useGlobalInterceptors(new ResponseInterceptor(app.get(Reflector)));
+
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   // CORS
   app.enableCors({
@@ -51,6 +59,18 @@ async function bootstrap() {
     .build();
 
   const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+
+  for (const path of Object.values(swaggerDocument.paths)) {
+    for (const operation of Object.values(path)) {
+      if (operation && typeof operation === 'object') {
+        operation.security = [
+          {
+            'access-token': [],
+          },
+        ];
+      }
+    }
+  }
 
   SwaggerModule.setup('api-docs', app, swaggerDocument);
 

@@ -5,7 +5,6 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
-  Post,
   UseGuards,
 } from '@nestjs/common';
 
@@ -14,13 +13,11 @@ import type { AuthenticatedUser } from '../auth/decorators/current-user.decorato
 
 import { PlatformJwtAuthGuard } from '../auth/guards/platform-jwt-auth.guard.js';
 import { PlatformOwnerGuard } from '../auth/guards/platform-owner.guard.js';
-import { ApiBearerAuth } from '@nestjs/swagger';
 import { PlatformService } from './platform.service.js';
 import { ReviewCompanyDto } from './dto/review-company.dto.js';
 import { SuspendCompanyDto } from './dto/suspend-company.dto.js';
 
 @Controller('platform')
-@ApiBearerAuth('access-token')
 @UseGuards(PlatformJwtAuthGuard, PlatformOwnerGuard)
 export class PlatformController {
   constructor(private readonly platformService: PlatformService) {}
