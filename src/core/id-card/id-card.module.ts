@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+
+import { AuthModule } from '../auth/auth.module.js';
+import { IdCardController } from './id-card.controller.js';
+import { IdCardService } from './id-card.service.js';
+import { IdCardTokenService } from './services/id-card-token.service.js';
+
+@Module({
+  imports: [AuthModule],
+  controllers: [IdCardController],
+  providers: [IdCardService, IdCardTokenService],
+})
+export class IdCardModule {}

@@ -3,12 +3,12 @@ import { ConfigModule } from '@nestjs/config';
 import Joi from 'joi';
 
 import { PrismaModule } from './prisma/prisma.module.js';
+import { CommonModule } from './common/common.module.js';
 import { AuthModule } from './core/auth/auth.module.js';
 import { PlatformModule } from './core/platform/platform.module.js';
 import { CompanyModule } from './core/company/company.module.js';
 import { EmployeeModule } from './core/employee/employee.module.js';
-import { CommonModule } from './common/common.module.js';
-
+import { IdCardModule } from './core/id-card/id-card.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -42,11 +42,12 @@ import { CommonModule } from './common/common.module.js';
     }),
 
     PrismaModule,
+    CommonModule,
     AuthModule,
     PlatformModule,
     CompanyModule,
     EmployeeModule,
-    CommonModule,
+    IdCardModule,
   ],
 })
 export class AppModule {}

@@ -172,10 +172,10 @@ export class EmployeeService {
           },
           select: {
             id: true,
-            verificationToken: true,
             issueDate: true,
             status: true,
             createdAt: true,
+            updatedAt: true,
           },
           orderBy: {
             createdAt: 'desc',
@@ -359,5 +359,40 @@ export class EmployeeService {
       await this.fileStorage.deleteFile(photoUrl);
       throw error;
     }
+  }
+
+  async findIdCards(companyId: string, employeeId: string) {
+    const employee = await this.prisma.employee.findFirst({
+      where: {
+        id: employeeId,
+        companyId,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+
+    return this.prisma.idCard.findMany({
+      where: {
+        companyId,
+        employeeId,
+      },
+      select: {
+        id: true,
+        issueDate: true,
+        status: true,
+        revokedAt: true,
+        revokedReason: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
   }
 }
