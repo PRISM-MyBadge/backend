@@ -3,6 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 
+import { CompanyStatus } from '../../../generated/prisma/client.js';
+import { PrismaService } from '../../../prisma/prisma.service.js';
+
 import { AuthTokenType } from '../types/auth-token-type.enum.js';
 import type { CompanyJwtPayload } from '../types/company-jwt-payload.type.js';
 
@@ -11,7 +14,10 @@ export class CompanyJwtStrategy extends PassportStrategy(
   Strategy,
   'company-jwt',
 ) {
-  constructor(configService: ConfigService) {
+  constructor(
+    configService: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -19,16 +25,44 @@ export class CompanyJwtStrategy extends PassportStrategy(
     });
   }
 
-  validate(payload: CompanyJwtPayload) {
+  async validate(payload: CompanyJwtPayload) {
     if (payload.type !== AuthTokenType.COMPANY || !payload.companyId) {
       throw new UnauthorizedException('Invalid company access token');
     }
 
+    const companyUser = await this.prisma.companyUser.findUnique({
+      where: {
+        id: payload.sub,
+      },
+      select: {
+        id: true,
+        companyId: true,
+        role: true,
+        company: {
+          select: {
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!companyUser) {
+      throw new UnauthorizedException('Company user no longer exists');
+    }
+
+    if (companyUser.companyId !== payload.companyId) {
+      throw new UnauthorizedException('Invalid company access token');
+    }
+
+    if (companyUser.company.status !== CompanyStatus.ACTIVE) {
+      throw new UnauthorizedException('Company account is not active');
+    }
+
     return {
-      id: payload.sub,
-      companyId: payload.companyId,
+      id: companyUser.id,
+      companyId: companyUser.companyId,
       type: payload.type,
-      role: payload.role,
+      role: companyUser.role,
       jti: payload.jti,
     };
   }

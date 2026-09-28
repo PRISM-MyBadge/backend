@@ -1,6 +1,5 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
-import { ApiBearerAuth } from '@nestjs/swagger';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { PlatformLoginDto } from './dto/platform-login.dto.js';
 import { CompanyLoginDto } from './dto/company-login.dto.js';
@@ -8,12 +7,6 @@ import { CompanyLoginDto } from './dto/company-login.dto.js';
 import { CompanyCurrentUser } from './decorators/company-current-user.decorator.js';
 import type { CompanyAuthenticatedUser } from './decorators/company-current-user.decorator.js';
 import { CompanyJwtAuthGuard } from './guards/company-jwt-auth.guard.js';
-
-import { CompanyRoles } from './decorators/company-roles.decorator.js';
-import { CompanyRoleGuard } from './guards/company-role.guard.js';
-import { CompanyUserRole } from '../../generated/prisma/client.js';
-
-import { CurrentCompanyId } from './decorators/current-company-id.decorator.js';
 
 @Controller('auth')
 export class AuthController {
@@ -46,7 +39,6 @@ export class AuthController {
 
   @Get('company/me')
   @UseGuards(CompanyJwtAuthGuard)
-  @ApiBearerAuth('access-token')
   async getCompanyCurrentUser(
     @CompanyCurrentUser() user: CompanyAuthenticatedUser,
   ) {
