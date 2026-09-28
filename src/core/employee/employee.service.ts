@@ -12,12 +12,14 @@ import type { PaginatedResponse } from '../../common/types/paginated-response.ty
 import { getPagination } from '../../common/utils/pagination.util.js';
 import { UpdateEmployeeDto } from './dto/update-employee.dto.js';
 import { EmployeeStatus } from '../../generated/prisma/enums.js';
+import { LocalFileStorageService } from '../../common/storage/local-file.storage.js';
 
 @Injectable()
 export class EmployeeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly fileStorage: LocalFileStorageService,
   ) {}
 
   async create(companyId: string, createEmployeeDto: CreateEmployeeDto) {
@@ -302,5 +304,60 @@ export class EmployeeService {
         updatedAt: true,
       },
     });
+  }
+
+  async updatePhoto(companyId: string, id: string, photo: Express.Multer.File) {
+    const employee = await this.prisma.employee.findFirst({
+      where: {
+        id,
+        companyId,
+      },
+      select: {
+        id: true,
+        photoUrl: true,
+      },
+    });
+
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+
+    const photoUrl = await this.fileStorage.saveEmployeePhoto(
+      companyId,
+      id,
+      photo,
+    );
+
+    try {
+      const updatedEmployee = await this.prisma.employee.update({
+        where: {
+          id: employee.id,
+        },
+        data: {
+          photoUrl,
+        },
+        select: {
+          id: true,
+          employeeId: true,
+          fullName: true,
+          photoUrl: true,
+          department: true,
+          designation: true,
+          joiningDate: true,
+          status: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      if (employee.photoUrl) {
+        await this.fileStorage.deleteFile(employee.photoUrl);
+      }
+
+      return updatedEmployee;
+    } catch (error) {
+      await this.fileStorage.deleteFile(photoUrl);
+      throw error;
+    }
   }
 }

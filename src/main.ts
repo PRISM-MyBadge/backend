@@ -1,16 +1,18 @@
 import helmet from 'helmet';
+import { join } from 'node:path';
+
 import { ValidationPipe } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { NestFactory, Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
-import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
-import { Reflector } from '@nestjs/core';
 
 import { AppModule } from './app.module.js';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   const configService = app.get(ConfigService);
 
@@ -32,12 +34,18 @@ async function bootstrap() {
   // Response interceptor
   app.useGlobalInterceptors(new ResponseInterceptor(app.get(Reflector)));
 
+  // Global exception filter
   app.useGlobalFilters(new HttpExceptionFilter());
 
   // CORS
   app.enableCors({
     origin: true,
     credentials: true,
+  });
+
+  // Serve static files
+  app.useStaticAssets(join(process.cwd(), 'uploads'), {
+    prefix: '/uploads/',
   });
 
   // Swagger
@@ -79,4 +87,4 @@ async function bootstrap() {
   await app.listen(port);
 }
 
-bootstrap();
+void bootstrap();

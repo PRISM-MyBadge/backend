@@ -8,9 +8,17 @@ import {
   Post,
   Query,
   UseGuards,
+  BadRequestException,
+  FileTypeValidator,
+  MaxFileSizeValidator,
+  ParseFilePipe,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import { CompanyRoles } from '../auth/decorators/company-roles.decorator.js';
 import { CurrentCompanyId } from '../auth/decorators/current-company-id.decorator.js';
 import { CompanyJwtAuthGuard } from '../auth/guards/company-jwt-auth.guard.js';
@@ -87,5 +95,46 @@ export class EmployeeController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
     return this.employeeService.changeStatus(companyId, id);
+  }
+
+  @Patch(':id/photo')
+  @CompanyRoles(CompanyUserRole.OWNER, CompanyUserRole.ADMIN)
+  @ResponseMessage('Employee photo updated successfully')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        photo: {
+          type: 'string',
+          format: 'binary',
+        },
+      },
+      required: ['photo'],
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('photo', {
+      storage: memoryStorage(),
+    }),
+  )
+  async updatePhoto(
+    @CurrentCompanyId() companyId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [
+          new MaxFileSizeValidator({
+            maxSize: 5 * 1024 * 1024,
+          }),
+          new FileTypeValidator({
+            fileType: /^image\/(jpeg|png|webp)$/,
+          }),
+        ],
+      }),
+    )
+    photo: Express.Multer.File,
+  ) {
+    return this.employeeService.updatePhoto(companyId, id, photo);
   }
 }

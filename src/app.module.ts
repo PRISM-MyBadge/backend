@@ -7,6 +7,7 @@ import { AuthModule } from './core/auth/auth.module.js';
 import { PlatformModule } from './core/platform/platform.module.js';
 import { CompanyModule } from './core/company/company.module.js';
 import { EmployeeModule } from './core/employee/employee.module.js';
+import { CommonModule } from './common/common.module.js';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { EmployeeModule } from './core/employee/employee.module.js';
     PlatformModule,
     CompanyModule,
     EmployeeModule,
+    CommonModule,
   ],
 })
 export class AppModule {}
