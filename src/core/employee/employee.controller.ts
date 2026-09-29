@@ -137,4 +137,13 @@ export class EmployeeController {
   ) {
     return this.employeeService.updatePhoto(companyId, id, photo);
   }
+
+  @Get(':id/id-cards')
+  @ResponseMessage('Employee ID cards retrieved successfully')
+  async findIdCards(
+    @CurrentCompanyId() companyId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.employeeService.findIdCards(companyId, id);
+  }
 }
