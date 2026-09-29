@@ -9,6 +9,8 @@ import { PlatformModule } from './core/platform/platform.module.js';
 import { CompanyModule } from './core/company/company.module.js';
 import { EmployeeModule } from './core/employee/employee.module.js';
 import { IdCardModule } from './core/id-card/id-card.module.js';
+import { VerificationModule } from './core/verification/verification.module.js';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -48,6 +50,7 @@ import { IdCardModule } from './core/id-card/id-card.module.js';
     CompanyModule,
     EmployeeModule,
     IdCardModule,
+    VerificationModule,
   ],
 })
 export class AppModule {}
