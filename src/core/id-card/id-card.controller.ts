@@ -161,4 +161,19 @@ export class IdCardController {
   ) {
     return this.idCardService.reactivate(companyId, companyUserId, id);
   }
+
+  @Get(':id/qr-code')
+  @CompanyRoles(CompanyUserRole.OWNER, CompanyUserRole.ADMIN)
+  @ResponseMessage('ID card QR code generated successfully')
+  @ApiParam({
+    name: 'id',
+    type: String,
+    format: 'uuid',
+  })
+  async generateQrCode(
+    @CurrentCompanyId() companyId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.idCardService.generateQrCode(companyId, id);
+  }
 }

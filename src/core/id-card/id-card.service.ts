@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { IdCardTokenService } from './services/id-card-token.service.js';
 import { CreateIdCardDto } from './dto/create-id-card.dto.js';
 import { ListIdCardDto } from './dto/list-id-card.dto.js';
+import { QrCodeService } from './services/qr-code.service.js';
 
 import {
   EmployeeStatus,
@@ -27,6 +28,7 @@ export class IdCardService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly tokenService: IdCardTokenService,
+    private readonly qrCodeService: QrCodeService,
   ) {}
 
   private async generateUniqueToken(
@@ -635,5 +637,48 @@ export class IdCardService {
         createdAt: 'asc',
       },
     });
+  }
+
+  async generateQrCode(companyId: string, id: string) {
+    const card = await this.prisma.idCard.findFirst({
+      where: {
+        id,
+        companyId,
+      },
+      select: {
+        id: true,
+        verificationToken: true,
+        status: true,
+        company: {
+          select: {
+            slug: true,
+          },
+        },
+      },
+    });
+
+    if (!card) {
+      throw new NotFoundException('ID card not found');
+    }
+
+    if (card.status !== IdCardStatus.ACTIVE) {
+      throw new BadRequestException(
+        'Cannot generate a QR code for a revoked ID card',
+      );
+    }
+
+    const nodeEnv = this.configService.get<string>('NODE_ENV');
+
+    const verificationUrl =
+      nodeEnv === 'production'
+        ? `https://${card.company.slug}.${this.configService.get<string>('APP_BASE_DOMAIN')}/v/${card.verificationToken}`
+        : `${this.configService.get<string>('FRONTEND_URL')!.replace(/\/+$/, '')}/v/${card.verificationToken}`;
+
+    const qrCode = await this.qrCodeService.generate(verificationUrl);
+
+    return {
+      verificationUrl,
+      qrCode,
+    };
   }
 }

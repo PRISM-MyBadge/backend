@@ -34,6 +34,7 @@ import { VerificationModule } from './core/verification/verification.module.js';
         JWT_REFRESH_EXPIRES_IN: Joi.string().required(),
 
         FRONTEND_URL: Joi.string().uri().required(),
+        APP_BASE_DOMAIN: Joi.string().required(),
 
         PAGINATION_DEFAULT_PAGE: Joi.number().integer().min(1).default(1),
 
