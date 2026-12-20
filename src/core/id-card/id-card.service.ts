@@ -124,9 +124,9 @@ export class IdCardService {
       throw new BadRequestException('Employee already has an active ID card');
     }
 
-    const verificationToken = this.tokenService.generate();
-
     return this.prisma.$transaction(async (tx) => {
+      const verificationToken = await this.generateUniqueToken(tx);
+
       const card = await tx.idCard.create({
         data: {
           companyId,
