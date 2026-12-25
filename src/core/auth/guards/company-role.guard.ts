@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
@@ -31,7 +32,7 @@ export class CompanyRoleGuard implements CanActivate {
     const user = request.user as CompanyAuthenticatedUser | undefined;
 
     if (!user) {
-      throw new ForbiddenException('Authentication required');
+      throw new UnauthorizedException('Authentication required');
     }
 
     if (!requiredRoles.includes(user.role)) {

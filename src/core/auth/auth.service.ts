@@ -6,6 +6,7 @@ import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuthTokenType } from './types/auth-token-type.enum.js';
 import type { StringValue } from 'ms';
+import { Prisma } from '../../generated/prisma/client.js';
 
 import {
   CompanyStatus,
@@ -96,26 +97,42 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const platformUser = await this.prisma.platformUser.findUnique({
-      where: {
-        id: payload.sub,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const platformUser = await tx.platformUser.findUnique({
+        where: {
+          id: payload.sub,
+        },
+      });
+
+      if (!platformUser) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      const now = new Date();
+
+      const revokedSession = await tx.refreshSession.updateMany({
+        where: {
+          id: session.id,
+          jti: payload.jti,
+          platformUserId: payload.sub,
+          revokedAt: null,
+          expiresAt: {
+            gt: now,
+          },
+        },
+        data: {
+          revokedAt: now,
+        },
+      });
+
+      if (revokedSession.count !== 1) {
+        throw new UnauthorizedException(
+          'Refresh token has already been used or is invalid',
+        );
+      }
+
+      return this.createPlatformTokens(platformUser, tx);
     });
-
-    if (!platformUser) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    await this.prisma.refreshSession.update({
-      where: {
-        id: session.id,
-      },
-      data: {
-        revokedAt: new Date(),
-      },
-    });
-
-    return this.createPlatformTokens(platformUser);
   }
 
   async logoutPlatform(refreshToken: string) {
@@ -131,32 +148,22 @@ export class AuthService {
         secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
       });
     } catch {
-      return {
-        message: 'Logged out successfully',
-      };
+      return { message: 'Logged out successfully' };
     }
 
-    if (payload.type !== AuthTokenType.PLATFORM || !payload.jti) {
-      return {
-        message: 'Logged out successfully',
-      };
+    if (
+      payload.type !== AuthTokenType.PLATFORM ||
+      !payload.jti ||
+      !payload.sub
+    ) {
+      return { message: 'Logged out successfully' };
     }
 
-    const session = await this.prisma.refreshSession.findUnique({
+    await this.prisma.refreshSession.updateMany({
       where: {
         jti: payload.jti,
-      },
-    });
-
-    if (!session || session.revokedAt) {
-      return {
-        message: 'Logged out successfully',
-      };
-    }
-
-    await this.prisma.refreshSession.update({
-      where: {
-        id: session.id,
+        platformUserId: payload.sub,
+        revokedAt: null,
       },
       data: {
         revokedAt: new Date(),
@@ -168,10 +175,13 @@ export class AuthService {
     };
   }
 
-  private async createPlatformTokens(platformUser: {
-    id: string;
-    role: PlatformRole;
-  }) {
+  private async createPlatformTokens(
+    platformUser: {
+      id: string;
+      role: PlatformRole;
+    },
+    tx?: Prisma.TransactionClient,
+  ) {
     const accessJti = randomUUID();
     const refreshJti = randomUUID();
 
@@ -208,7 +218,9 @@ export class AuthService {
       Date.now() + this.parseDurationToMilliseconds(refreshExpiresIn),
     );
 
-    await this.prisma.refreshSession.create({
+    const db = tx ?? this.prisma;
+
+    await db.refreshSession.create({
       data: {
         platformUserId: platformUser.id,
         jti: refreshJti,
@@ -329,44 +341,107 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const companyUser = await this.prisma.companyUser.findUnique({
-      where: {
-        id: payload.sub,
-      },
-      include: {
-        company: true,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const companyUser = await tx.companyUser.findUnique({
+        where: {
+          id: payload.sub,
+        },
+        include: {
+          company: true,
+        },
+      });
+
+      if (!companyUser) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      if (companyUser.companyId !== payload.companyId) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      if (companyUser.company.status !== CompanyStatus.ACTIVE) {
+        throw new UnauthorizedException('Company account is not active');
+      }
+
+      const now = new Date();
+
+      const revokedSession = await tx.refreshSession.updateMany({
+        where: {
+          id: session.id,
+          jti: payload.jti,
+          companyUserId: payload.sub,
+          revokedAt: null,
+          expiresAt: {
+            gt: now,
+          },
+        },
+        data: {
+          revokedAt: now,
+        },
+      });
+
+      if (revokedSession.count !== 1) {
+        throw new UnauthorizedException(
+          'Refresh token has already been used or is invalid',
+        );
+      }
+
+      return this.createCompanyTokens(companyUser, tx);
     });
+  }
 
-    if (!companyUser) {
-      throw new UnauthorizedException('Invalid refresh token');
+  async logoutCompany(refreshToken: string) {
+    let payload: {
+      sub: string;
+      companyId: string;
+      type: AuthTokenType;
+      jti: string;
+    };
+
+    try {
+      payload = await this.jwtService.verifyAsync(refreshToken, {
+        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      return { message: 'Logged out successfully' };
     }
 
-    if (companyUser.companyId !== payload.companyId) {
-      throw new UnauthorizedException('Invalid refresh token');
+    if (
+      payload.type !== AuthTokenType.COMPANY ||
+      !payload.jti ||
+      !payload.sub ||
+      !payload.companyId
+    ) {
+      return { message: 'Logged out successfully' };
     }
 
-    if (companyUser.company.status !== CompanyStatus.ACTIVE) {
-      throw new UnauthorizedException('Company account is not active');
-    }
-
-    await this.prisma.refreshSession.update({
+    await this.prisma.refreshSession.updateMany({
       where: {
-        id: session.id,
+        jti: payload.jti,
+        companyUserId: payload.sub,
+        revokedAt: null,
+        companyUser: {
+          companyId: payload.companyId,
+        },
       },
       data: {
         revokedAt: new Date(),
       },
     });
 
-    return this.createCompanyTokens(companyUser);
+    return {
+      message: 'Logged out successfully',
+    };
   }
 
-  private async createCompanyTokens(companyUser: {
-    id: string;
-    companyId: string;
-    role: CompanyUserRole;
-  }) {
+  private async createCompanyTokens(
+    companyUser: {
+      id: string;
+      companyId: string;
+      role: CompanyUserRole;
+    },
+    tx?: Prisma.TransactionClient,
+  ) {
     const accessJti = randomUUID();
     const refreshJti = randomUUID();
 
@@ -405,7 +480,9 @@ export class AuthService {
       Date.now() + this.parseDurationToMilliseconds(refreshExpiresIn),
     );
 
-    await this.prisma.refreshSession.create({
+    const db = tx ?? this.prisma;
+
+    await db.refreshSession.create({
       data: {
         companyUserId: companyUser.id,
         jti: refreshJti,

@@ -46,6 +46,15 @@ export class CompanyJwtStrategy extends PassportStrategy(
       },
     });
 
+    if (
+      payload.type !== AuthTokenType.COMPANY ||
+      !payload.companyId ||
+      !payload.sub ||
+      !payload.jti
+    ) {
+      throw new UnauthorizedException('Invalid company access token');
+    }
+
     if (!companyUser) {
       throw new UnauthorizedException('Company user no longer exists');
     }
