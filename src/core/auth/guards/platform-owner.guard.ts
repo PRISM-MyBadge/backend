@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Injectable,
   ForbiddenException,
+  UnauthorizedException,
 } from '@nestjs/common';
 
 import { PlatformRole } from '../../../generated/prisma/client.js';
@@ -17,7 +18,7 @@ export class PlatformOwnerGuard implements CanActivate {
     const user = request.user as AuthenticatedUser | undefined;
 
     if (!user) {
-      throw new ForbiddenException('Authentication required');
+      throw new UnauthorizedException('Authentication required');
     }
 
     if (user.role !== PlatformRole.OWNER) {

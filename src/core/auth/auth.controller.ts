@@ -41,6 +41,12 @@ export class AuthController {
     return this.authService.refreshCompany(refreshTokenDto.refreshToken);
   }
 
+  @Post('company/logout')
+  @ResponseMessage('Logged out successfully')
+  async logoutCompany(@Body() refreshTokenDto: RefreshTokenDto) {
+    return this.authService.logoutCompany(refreshTokenDto.refreshToken);
+  }
+
   @Get('company/me')
   @UseGuards(CompanyJwtAuthGuard)
   async getCompanyCurrentUser(
