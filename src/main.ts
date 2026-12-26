@@ -1,4 +1,4 @@
-import helmet from 'helmet';
+import { default as helmet } from 'helmet';
 import { join } from 'node:path';
 
 import { ValidationPipe } from '@nestjs/common';
