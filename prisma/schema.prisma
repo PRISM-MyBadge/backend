@@ -363,6 +363,7 @@ enum VerificationResult {
   EMPLOYEE_INACTIVE
   INVALID_ID_CARD
   INVALID_ID
+  COMPANY_SUSPENDED
 }
 
 enum ReservedSlugType {
