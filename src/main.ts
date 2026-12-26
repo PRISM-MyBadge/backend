@@ -46,6 +46,9 @@ async function bootstrap() {
   // Serve static files
   app.useStaticAssets(join(process.cwd(), 'uploads'), {
     prefix: '/uploads/',
+    setHeaders: (response) => {
+      response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    },
   });
 
   // Swagger

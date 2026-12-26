@@ -12,10 +12,14 @@ import {
 import { PrismaService } from '../../prisma/prisma.service.js';
 
 import type { ReviewCompanyDto } from './dto/review-company.dto.js';
+import { EmailService, type CompanyEmailStatus } from '../email/email.service.js';
 
 @Injectable()
 export class PlatformService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emailService: EmailService,
+  ) {}
 
   async updateProfile(userId: string, dto: { name?: string }) {
     const user = await this.prisma.platformUser.findUnique({ where: { id: userId } });
@@ -172,6 +176,12 @@ export class PlatformService {
       where: {
         id: companyId,
       },
+      include: {
+        users: {
+          where: { role: 'OWNER' },
+          select: { name: true, email: true },
+        },
+      },
     });
 
     if (!company) {
@@ -222,6 +232,13 @@ export class PlatformService {
       },
     });
 
+    await this.notifyCompanyOwner(
+      company.users[0],
+      updatedCompany.name,
+      status === CompanyStatus.ACTIVE ? 'active' : 'rejected',
+      note,
+    );
+
     return {
       message:
         status === CompanyStatus.ACTIVE
@@ -239,6 +256,12 @@ export class PlatformService {
     const company = await this.prisma.company.findUnique({
       where: {
         id: companyId,
+      },
+      include: {
+        users: {
+          where: { role: 'OWNER' },
+          select: { name: true, email: true },
+        },
       },
     });
 
@@ -273,9 +296,33 @@ export class PlatformService {
       },
     });
 
+    await this.notifyCompanyOwner(
+      company.users[0],
+      updatedCompany.name,
+      'suspended',
+      note,
+    );
+
     return {
       message: 'Company suspended successfully',
       company: updatedCompany,
     };
+  }
+
+  private async notifyCompanyOwner(
+    owner: { email: string; name: string } | undefined,
+    companyName: string,
+    status: CompanyEmailStatus,
+    note?: string | null,
+  ) {
+    if (!owner) return;
+
+    await this.emailService.sendCompanyLifecycleEmail({
+      email: owner.email,
+      name: owner.name,
+      companyName,
+      status,
+      note,
+    });
   }
 }

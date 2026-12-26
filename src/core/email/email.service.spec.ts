@@ -63,6 +63,30 @@ describe('EmailService', () => {
     ).rejects.toThrow('Password reset email delivery failed');
   });
 
+  it('sends the company status lifecycle email with an escaped review note', async () => {
+    transporter.sendMail.mockResolvedValue({ messageId: 'message-id' });
+
+    await service.sendCompanyLifecycleEmail({
+      email: 'owner@example.com',
+      name: 'Company Owner',
+      companyName: 'North & South <Group>',
+      status: 'suspended',
+      note: '<Please contact support>',
+    });
+
+    expect(transporter.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'owner@example.com',
+        subject: 'Your PRISM company workspace has been suspended',
+        text: expect.stringContaining('North & South <Group>'),
+        html: expect.stringContaining('North &amp; South &lt;Group&gt;'),
+      }),
+    );
+    expect(transporter.sendMail.mock.calls.at(-1)?.[0].html).toContain(
+      '&lt;Please contact support&gt;',
+    );
+  });
+
   it('provides an SMTP connectivity check', async () => {
     transporter.verify.mockResolvedValue(true);
 

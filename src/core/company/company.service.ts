@@ -9,6 +9,7 @@ import { normalizeSlug } from './utils/slug.util.js';
 
 import * as bcrypt from 'bcrypt';
 import { LocalFileStorageService } from '../../common/storage/local-file.storage.js';
+import { EmailService } from '../email/email.service.js';
 
 import {
   CompanyStatus,
@@ -22,6 +23,7 @@ export class CompanyService {
     private readonly reservedSlugService: ReservedSlugService,
     private readonly protectedTermService: ProtectedTermService,
     private readonly fileStorage: LocalFileStorageService,
+    private readonly emailService: EmailService,
   ) {}
 
   async getProfile(companyId: string) {
@@ -81,12 +83,20 @@ export class CompanyService {
     if (!company) throw new NotFoundException('Company not found');
 
     const logoUrl = await this.fileStorage.saveCompanyLogo(companyId, file);
-    await this.fileStorage.deleteFile(company.logoUrl);
-    return this.prisma.company.update({
+    const updateCompany = () => this.prisma.company.update({
       where: { id: companyId },
       data: { logoUrl },
       select: { id: true, name: true, logoUrl: true, updatedAt: true },
     });
+    let updatedCompany: Awaited<ReturnType<typeof updateCompany>>;
+    try {
+      updatedCompany = await updateCompany();
+    } catch (error) {
+      await this.fileStorage.deleteFile(logoUrl);
+      throw error;
+    }
+    await this.fileStorage.deleteFile(company.logoUrl);
+    return updatedCompany;
   }
 
   async register(createCompanyDto: CreateCompanyDto) {
@@ -157,6 +167,13 @@ export class CompanyService {
         company,
         companyUser,
       };
+    });
+
+    await this.emailService.sendCompanyLifecycleEmail({
+      email: result.companyUser.email,
+      name: result.companyUser.name,
+      companyName: result.company.name,
+      status: 'received',
     });
 
     return {
