@@ -1,0 +1,1 @@
+ALTER TYPE "VerificationResult" ADD VALUE 'COMPANY_SUSPENDED';

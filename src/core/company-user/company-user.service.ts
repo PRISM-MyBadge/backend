@@ -4,6 +4,7 @@ import * as bcrypt from 'bcrypt';
 import { Prisma } from '../../generated/prisma/client.js';
 import { CompanyUserRole } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { EmailService, type CompanyActivity } from '../email/email.service.js';
 import { getPagination } from '../../common/utils/pagination.util.js';
 import type { CreateCompanyUserDto } from './dto/create-company-user.dto.js';
 import type { UpdateCompanyUserDto } from './dto/update-company-user.dto.js';
@@ -20,11 +21,17 @@ const safeUserSelect = {
   updatedAt: true,
 } satisfies Prisma.CompanyUserSelect;
 
+type CompanyNotificationContext = {
+  name: string;
+  users: { name: string; email: string }[];
+};
+
 @Injectable()
 export class CompanyUserService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
   ) {}
 
   async findAll(companyId: string, query: ListCompanyUserDto) {
@@ -70,14 +77,31 @@ export class CompanyUserService {
     return user;
   }
 
+  async updateOwnProfile(companyId: string, userId: string, name: string) {
+    const user = await this.prisma.companyUser.findFirst({
+      where: { id: userId, companyId },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('Company user not found');
+    const company = await this.getCompanyNotificationContext(companyId);
+    const updated = await this.prisma.companyUser.update({
+      where: { id: user.id },
+      data: { name: name.trim() },
+      select: safeUserSelect,
+    });
+    await this.notifyAccountAndOwners(company, updated, 'user-updated');
+    return updated;
+  }
+
   async create(companyId: string, dto: CreateCompanyUserDto) {
     if (dto.role !== CompanyUserRole.ADMIN) {
       throw new ForbiddenException('Only ADMIN accounts can be created');
     }
     const email = dto.email.trim().toLowerCase();
     const passwordHash = await bcrypt.hash(dto.password, 12);
+    const company = await this.getCompanyNotificationContext(companyId);
     try {
-      return await this.prisma.companyUser.create({
+      const created = await this.prisma.companyUser.create({
         data: {
           companyId,
           name: dto.name.trim(),
@@ -88,6 +112,8 @@ export class CompanyUserService {
         },
         select: safeUserSelect,
       });
+      await this.notifyAccountAndOwners(company, created, 'user-created');
+      return created;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('Email is already in use');
@@ -105,7 +131,8 @@ export class CompanyUserService {
     if (dto.role && dto.role !== CompanyUserRole.ADMIN) {
       throw new ForbiddenException('Only ADMIN is a permitted role');
     }
-    return this.prisma.companyUser.update({
+    const company = await this.getCompanyNotificationContext(companyId);
+    const updated = await this.prisma.companyUser.update({
       where: { id },
       data: {
         ...(dto.name ? { name: dto.name.trim() } : {}),
@@ -113,10 +140,13 @@ export class CompanyUserService {
       },
       select: safeUserSelect,
     });
+    await this.notifyAccountAndOwners(company, updated, 'user-updated');
+    return updated;
   }
 
   async changeStatus(companyId: string, id: string, isActive: boolean, actorId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const company = await this.getCompanyNotificationContext(companyId);
+    const updated = await this.prisma.$transaction(async (tx) => {
       const user = await tx.companyUser.findFirst({
         where: { id, companyId },
         select: { id: true, role: true, isActive: true },
@@ -150,5 +180,54 @@ export class CompanyUserService {
       }
       return updated;
     });
+    await this.notifyAccountAndOwners(
+      company,
+      updated,
+      isActive ? 'user-activated' : 'user-deactivated',
+    );
+    return updated;
+  }
+
+  private async notifyAccountAndOwners(
+    company: CompanyNotificationContext,
+    account: { name: string; email: string },
+    activity: CompanyActivity,
+  ) {
+    await Promise.all([
+      this.emailService.sendCompanyActivityEmail({
+        email: account.email,
+        name: account.name,
+        companyName: company.name,
+        activity,
+      }),
+      ...company.users
+        .filter((owner) => owner.email !== account.email)
+        .map((owner) =>
+          this.emailService.sendCompanyActivityEmail({
+            email: owner.email,
+            name: owner.name,
+            companyName: company.name,
+            activity,
+            details: `${account.name} (${account.email})`,
+          }),
+        ),
+    ]);
+  }
+
+  private async getCompanyNotificationContext(
+    companyId: string,
+  ): Promise<CompanyNotificationContext> {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        name: true,
+        users: {
+          where: { role: CompanyUserRole.OWNER, isActive: true },
+          select: { name: true, email: true },
+        },
+      },
+    });
+    if (!company) throw new NotFoundException('Company not found');
+    return company;
   }
 }

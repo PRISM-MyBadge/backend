@@ -49,6 +49,7 @@ import type { StringValue } from 'ms';
   ],
 
   exports: [
+    AuthService,
     PlatformJwtAuthGuard,
     PlatformOwnerGuard,
     CompanyJwtAuthGuard,

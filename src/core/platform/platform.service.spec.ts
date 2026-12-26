@@ -73,4 +73,58 @@ describe('PlatformService company notifications', () => {
       note: 'Policy review',
     });
   });
+
+  it('restores a suspended company and notifies its owner', async () => {
+    prisma.company.findUnique.mockResolvedValue({
+      id: 'company-id',
+      name: 'North Company',
+      status: CompanyStatus.SUSPENDED,
+      users: [owner],
+    });
+    prisma.company.update.mockResolvedValue({
+      id: 'company-id',
+      name: 'North Company',
+      status: CompanyStatus.ACTIVE,
+    });
+
+    await service.restoreCompany('company-id', 'platform-id');
+
+    expect(prisma.company.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'company-id' },
+        data: expect.objectContaining({ status: CompanyStatus.ACTIVE }),
+      }),
+    );
+    expect(emailService.sendCompanyLifecycleEmail).toHaveBeenCalledWith({
+      ...owner,
+      companyName: 'North Company',
+      status: 'restored',
+      note: undefined,
+    });
+  });
+
+  it('allows platform administrators to clear optional company contact details', async () => {
+    prisma.company.findUnique.mockResolvedValue({
+      id: 'company-id',
+      users: [],
+    });
+    prisma.company.update.mockResolvedValue({
+      id: 'company-id',
+      email: null,
+      phone: null,
+      website: null,
+    });
+
+    await service.updateCompany('company-id', {
+      email: null,
+      phone: null,
+      website: null,
+    });
+
+    expect(prisma.company.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { email: null, phone: null, website: null },
+      }),
+    );
+  });
 });

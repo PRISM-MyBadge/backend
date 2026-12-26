@@ -13,13 +13,40 @@ import { CreateCompanyUserDto } from './dto/create-company-user.dto.js';
 import { UpdateCompanyUserDto } from './dto/update-company-user.dto.js';
 import { ListCompanyUserDto } from './dto/list-company-user.dto.js';
 import { ChangeCompanyUserStatusDto } from './dto/change-company-user-status.dto.js';
+import { UpdateOwnCompanyUserDto } from './dto/update-own-company-user.dto.js';
+import { AuthService } from '../auth/auth.service.js';
 
 @ApiTags('Company Users')
 @ApiBearerAuth('access-token')
 @Controller('company-users')
 @UseGuards(CompanyJwtAuthGuard, CompanyRoleGuard)
 export class CompanyUserController {
-  constructor(private readonly service: CompanyUserService) {}
+  constructor(
+    private readonly service: CompanyUserService,
+    private readonly authService: AuthService,
+  ) {}
+
+  @Patch('me')
+  @CompanyRoles(CompanyUserRole.OWNER, CompanyUserRole.ADMIN)
+  @ResponseMessage('Your profile was updated successfully')
+  updateOwnProfile(
+    @CompanyCurrentUser() user: CompanyAuthenticatedUser,
+    @CurrentCompanyId() companyId: string,
+    @Body() dto: UpdateOwnCompanyUserDto,
+  ) {
+    return this.service.updateOwnProfile(companyId, user.id, dto.name);
+  }
+
+  @Post(':id/password-reset')
+  @CompanyRoles(CompanyUserRole.OWNER)
+  @ResponseMessage('Password reset instructions sent')
+  sendPasswordReset(
+    @CurrentCompanyId() companyId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CompanyCurrentUser() actor: CompanyAuthenticatedUser,
+  ) {
+    return this.authService.sendCompanyUserPasswordReset(companyId, id, actor.id);
+  }
 
   @Get()
   @CompanyRoles(CompanyUserRole.OWNER, CompanyUserRole.ADMIN)

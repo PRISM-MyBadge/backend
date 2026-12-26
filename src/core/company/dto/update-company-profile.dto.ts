@@ -11,16 +11,16 @@ export class UpdateCompanyProfileDto {
   @ApiPropertyOptional({ format: 'email' })
   @IsOptional()
   @IsEmail()
-  email?: string;
+  email?: string | null;
 
   @ApiPropertyOptional({ maxLength: 30 })
   @IsOptional()
   @IsString()
   @MaxLength(30)
-  phone?: string;
+  phone?: string | null;
 
   @ApiPropertyOptional({ format: 'uri' })
   @IsOptional()
   @IsUrl({ require_protocol: true })
-  website?: string;
+  website?: string | null;
 }

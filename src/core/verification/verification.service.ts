@@ -26,6 +26,7 @@ export class VerificationService {
           select: {
             name: true,
             logoUrl: true,
+            status: true,
           },
         },
         employee: {
@@ -51,6 +52,25 @@ export class VerificationService {
 
       return {
         result: VerificationResult.INVALID_ID,
+      };
+    }
+
+    if (card.company.status === 'SUSPENDED') {
+      await this.createVerificationLog({
+        companyId: card.companyId,
+        employeeId: card.employeeId,
+        idCardId: card.id,
+        result: VerificationResult.COMPANY_SUSPENDED,
+        ipAddress,
+        userAgent,
+      });
+
+      return {
+        result: VerificationResult.COMPANY_SUSPENDED,
+        company: {
+          name: card.company.name,
+          logoUrl: card.company.logoUrl,
+        },
       };
     }
 

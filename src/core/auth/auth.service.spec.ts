@@ -10,12 +10,20 @@ import { vi } from 'vitest';
 describe('AuthService', () => {
   let service: AuthService;
   let prisma: {
-    companyUser: { findUnique: ReturnType<typeof vi.fn> };
+    companyUser: {
+      findUnique: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
+    };
     platformUser: { findUnique: ReturnType<typeof vi.fn> };
     passwordResetToken: { updateMany: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
-  let emailService: { sendPasswordResetEmail: ReturnType<typeof vi.fn> };
+  let emailService: {
+    sendPasswordResetEmail: ReturnType<typeof vi.fn>;
+    sendPasswordChangedEmail: ReturnType<typeof vi.fn>;
+    sendCompanyActivityEmail: ReturnType<typeof vi.fn>;
+  };
   let tokenCreate: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
@@ -27,7 +35,11 @@ describe('AuthService', () => {
       },
     };
     prisma = {
-      companyUser: { findUnique: vi.fn() },
+      companyUser: {
+        findUnique: vi.fn(),
+        findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
       platformUser: { findUnique: vi.fn() },
       passwordResetToken: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -39,7 +51,11 @@ describe('AuthService', () => {
         return Promise.all(operation as Promise<unknown>[]);
       }),
     };
-    emailService = { sendPasswordResetEmail: vi.fn().mockResolvedValue(undefined) };
+    emailService = {
+      sendPasswordResetEmail: vi.fn().mockResolvedValue(undefined),
+      sendPasswordChangedEmail: vi.fn().mockResolvedValue(true),
+      sendCompanyActivityEmail: vi.fn().mockResolvedValue(true),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -120,5 +136,73 @@ describe('AuthService', () => {
         data: expect.objectContaining({ revokedAt: expect.any(Date) }),
       }),
     );
+  });
+
+  it('sends a reset link only to a member of the requesting company', async () => {
+    prisma.companyUser.findFirst.mockResolvedValue({
+      id: 'member-id',
+      email: 'member@example.com',
+      name: 'Company Member',
+      company: { name: 'North Company' },
+    });
+    prisma.companyUser.findMany.mockResolvedValue([
+      { email: 'owner@example.com', name: 'Company Owner' },
+    ]);
+
+    await service.sendCompanyUserPasswordReset(
+      'company-id',
+      'member-id',
+      'owner-id',
+    );
+
+    expect(prisma.companyUser.findFirst).toHaveBeenCalledWith({
+      where: { id: 'member-id', companyId: 'company-id' },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        company: { select: { name: true } },
+      },
+    });
+    expect(emailService.sendPasswordResetEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'member@example.com' }),
+    );
+    expect(emailService.sendCompanyActivityEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activity: 'user-password-reset',
+        email: 'owner@example.com',
+      }),
+    );
+  });
+
+  it('does not reset the requesting owner through the member reset endpoint', async () => {
+    await expect(
+      service.sendCompanyUserPasswordReset(
+        'company-id',
+        'owner-id',
+        'owner-id',
+      ),
+    ).rejects.toThrow('Use the forgot-password flow');
+    expect(prisma.companyUser.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('reports failed member reset delivery instead of claiming success', async () => {
+    prisma.companyUser.findFirst.mockResolvedValue({
+      id: 'member-id',
+      email: 'member@example.com',
+      name: 'Company Member',
+    });
+    emailService.sendPasswordResetEmail.mockRejectedValue(
+      new Error('SMTP unavailable'),
+    );
+
+    await expect(
+      service.sendCompanyUserPasswordReset(
+        'company-id',
+        'member-id',
+        'owner-id',
+      ),
+    ).rejects.toThrow('Password reset email could not be delivered');
+    expect(prisma.passwordResetToken.updateMany).toHaveBeenCalled();
   });
 });

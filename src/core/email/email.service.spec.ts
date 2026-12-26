@@ -87,6 +87,61 @@ describe('EmailService', () => {
     );
   });
 
+  it('sends escaped company activity notifications', async () => {
+    transporter.sendMail.mockResolvedValue({ messageId: 'message-id' });
+
+    await expect(
+      service.sendCompanyActivityEmail({
+        email: 'owner@example.com',
+        name: 'Company Owner',
+        companyName: 'North & South <Group>',
+        activity: 'id-card-issued',
+        details: '<Employee details>',
+      }),
+    ).resolves.toBe(true);
+
+    expect(transporter.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'owner@example.com',
+        subject: 'An employee ID card was issued in PRISM',
+        html: expect.stringContaining('&lt;Employee details&gt;'),
+      }),
+    );
+  });
+
+  it('uses a restoration-specific lifecycle email', async () => {
+    transporter.sendMail.mockResolvedValue({ messageId: 'message-id' });
+
+    await service.sendCompanyLifecycleEmail({
+      email: 'owner@example.com',
+      name: 'Company Owner',
+      companyName: 'North Company',
+      status: 'restored',
+    });
+
+    expect(transporter.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: 'Your PRISM company workspace has been restored',
+        text: expect.stringContaining('has been restored'),
+      }),
+    );
+  });
+
+  it('sends password change notices without including password values', async () => {
+    transporter.sendMail.mockResolvedValue({ messageId: 'message-id' });
+
+    await service.sendPasswordChangedEmail({
+      email: 'person@example.com',
+      name: 'Person',
+      accountType: 'company',
+    });
+
+    const message = transporter.sendMail.mock.calls.at(-1)?.[0];
+    expect(message.subject).toBe('Your PRISM password was changed');
+    expect(message.text).not.toContain('currentPassword');
+    expect(message.text).not.toContain('newPassword');
+  });
+
   it('provides an SMTP connectivity check', async () => {
     transporter.verify.mockResolvedValue(true);
 
