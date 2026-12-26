@@ -39,6 +39,24 @@ export class LocalFileStorageService {
     return `/uploads/companies/${companyId}/employees/${employeeId}/${filename}`;
   }
 
+  async saveCompanyLogo(
+    companyId: string,
+    file: Express.Multer.File,
+  ): Promise<string> {
+    const extension = this.getExtension(file.mimetype);
+    if (!extension) {
+      throw new BadRequestException('Unsupported image type');
+    }
+
+    const directory = join(this.uploadDirectory, 'companies', companyId, 'logo');
+    await mkdir(directory, { recursive: true });
+
+    const filename = `${randomUUID()}${extension}`;
+    await writeFile(join(directory, filename), file.buffer);
+
+    return `/uploads/companies/${companyId}/logo/${filename}`;
+  }
+
   async deleteFile(fileUrl: string | null): Promise<void> {
     if (!fileUrl || !fileUrl.startsWith('/uploads/')) {
       return;

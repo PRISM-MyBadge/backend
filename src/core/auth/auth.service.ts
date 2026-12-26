@@ -1,7 +1,8 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuthTokenType } from './types/auth-token-type.enum.js';
@@ -16,6 +17,7 @@ import {
 
 import type { PlatformLoginDto } from './dto/platform-login.dto.js';
 import type { CompanyLoginDto } from './dto/company-login.dto.js';
+import { EmailService } from '../email/email.service.js';
 
 @Injectable()
 export class AuthService {
@@ -23,6 +25,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
   ) {}
 
   async loginPlatform(platformLoginDto: PlatformLoginDto) {
@@ -285,6 +288,10 @@ export class AuthService {
       throw new UnauthorizedException('Company account is not active');
     }
 
+    if (!companyUser.isActive) {
+      throw new UnauthorizedException('Company user account is inactive');
+    }
+
     return this.createCompanyTokens(companyUser);
   }
 
@@ -357,6 +364,10 @@ export class AuthService {
 
       if (companyUser.companyId !== payload.companyId) {
         throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      if (!companyUser.isActive) {
+        throw new UnauthorizedException('Company user account is inactive');
       }
 
       if (companyUser.company.status !== CompanyStatus.ACTIVE) {
@@ -432,6 +443,358 @@ export class AuthService {
     return {
       message: 'Logged out successfully',
     };
+  }
+
+  async changeCompanyPassword(userId: string, dto: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException('Password confirmation does not match');
+    }
+    const user = await this.prisma.companyUser.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Company user not found');
+    if (!await bcrypt.compare(dto.currentPassword, user.passwordHash)) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: user.companyId },
+      select: {
+        name: true,
+        users: {
+          where: { role: 'OWNER', isActive: true },
+          select: { name: true, email: true },
+        },
+      },
+    });
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    await this.prisma.$transaction([
+      this.prisma.companyUser.update({
+        where: { id: userId },
+        data: { passwordHash },
+      }),
+      this.prisma.refreshSession.updateMany({
+        where: { companyUserId: userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    await this.emailService.sendPasswordChangedEmail({
+      email: user.email,
+      name: user.name,
+      accountType: 'company',
+    });
+    if (company) {
+      await this.notifyCompanyOwnersPasswordChanged(
+        company,
+        user.email,
+        user.name,
+      );
+    }
+    return { message: 'Password changed successfully' };
+  }
+
+  async changePlatformPassword(userId: string, dto: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException('Password confirmation does not match');
+    }
+    const user = await this.prisma.platformUser.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Platform user not found');
+    if (!await bcrypt.compare(dto.currentPassword, user.passwordHash)) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    await this.prisma.$transaction([
+      this.prisma.platformUser.update({
+        where: { id: userId },
+        data: { passwordHash },
+      }),
+      this.prisma.refreshSession.updateMany({
+        where: { platformUserId: userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    await this.emailService.sendPasswordChangedEmail({
+      email: user.email,
+      name: user.name,
+      accountType: 'platform',
+    });
+    return { message: 'Password changed successfully' };
+  }
+
+  async forgotCompanyPassword(email: string) {
+    const normalized = email.trim().toLowerCase();
+    const user = await this.prisma.companyUser.findUnique({ where: { email: normalized } });
+    if (user) {
+      await this.sendPasswordResetLink('company', user.id, user.email, user.name);
+    }
+    return {
+      message:
+        'If an account exists, PRISM will attempt to send reset instructions. This response does not confirm email delivery.',
+    };
+  }
+
+  async sendCompanyUserPasswordReset(
+    companyId: string,
+    userId: string,
+    actorId: string,
+  ) {
+    if (userId === actorId) {
+      throw new BadRequestException(
+        'Use the forgot-password flow to reset your own password',
+      );
+    }
+    const user = await this.prisma.companyUser.findFirst({
+      where: { id: userId, companyId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        company: { select: { name: true } },
+      },
+    });
+    if (!user) throw new NotFoundException('Company user not found');
+    const owners = await this.prisma.companyUser.findMany({
+      where: {
+        companyId,
+        role: 'OWNER',
+        isActive: true,
+      },
+      select: { email: true, name: true },
+    });
+    const delivered = await this.sendPasswordResetLink(
+      'company',
+      user.id,
+      user.email,
+      user.name,
+    );
+    if (!delivered) {
+      throw new BadRequestException(
+        'Password reset email could not be delivered. Please try again later.',
+      );
+    }
+    await Promise.all(
+      owners.map((owner) =>
+        this.emailService.sendCompanyActivityEmail({
+          email: owner.email,
+          name: owner.name,
+          companyName: user.company.name,
+          activity: 'user-password-reset',
+          details: `${user.name} (${user.email})`,
+        }),
+      ),
+    );
+    return { message: 'Password reset instructions were sent to the member.' };
+  }
+
+  async forgotPlatformPassword(email: string) {
+    const normalized = email.trim().toLowerCase();
+    const user = await this.prisma.platformUser.findUnique({ where: { email: normalized } });
+    if (user) {
+      await this.sendPasswordResetLink('platform', user.id, user.email, user.name);
+    }
+    return {
+      message:
+        'If an account exists, PRISM will attempt to send reset instructions. This response does not confirm email delivery.',
+    };
+  }
+
+  async resetCompanyPassword(dto: { token: string; newPassword: string; confirmPassword: string }) {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException('Password confirmation does not match');
+    }
+    const account = await this.resetPassword('company', dto.token, dto.newPassword);
+    await this.emailService.sendPasswordChangedEmail({
+      ...account,
+      accountType: 'company',
+    });
+    if (account.company) {
+      await this.notifyCompanyOwnersPasswordChanged(
+        account.company,
+        account.email,
+        account.name,
+      );
+    }
+    return { message: 'Password reset successfully' };
+  }
+
+  async resetPlatformPassword(dto: { token: string; newPassword: string; confirmPassword: string }) {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException('Password confirmation does not match');
+    }
+    const account = await this.resetPassword('platform', dto.token, dto.newPassword);
+    await this.emailService.sendPasswordChangedEmail({
+      ...account,
+      accountType: 'platform',
+    });
+    return { message: 'Password reset successfully' };
+  }
+
+  private async sendPasswordResetLink(
+    accountType: 'company' | 'platform',
+    accountId: string,
+    email: string,
+    name: string,
+  ): Promise<boolean> {
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.updateMany({
+        where: {
+          ...(accountType === 'company'
+            ? { companyUserId: accountId }
+            : { platformUserId: accountId }),
+          usedAt: null,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
+      await tx.passwordResetToken.create({
+        data: {
+          ...(accountType === 'company'
+            ? { companyUserId: accountId }
+            : { platformUserId: accountId }),
+          tokenHash,
+          expiresAt: new Date(now.getTime() + 30 * 60 * 1000),
+        },
+      });
+    });
+
+    const frontendUrl = this.configService
+      .getOrThrow<string>('FRONTEND_URL')
+      .replace(/\/+$/, '');
+    const resetRoute =
+      accountType === 'company'
+        ? '/company/reset-password'
+        : '/platform/reset-password';
+    const resetUrl = new URL(resetRoute, `${frontendUrl}/`);
+    resetUrl.searchParams.set('token', token);
+
+    try {
+      await this.emailService.sendPasswordResetEmail({
+        email,
+        name,
+        resetUrl: resetUrl.toString(),
+      });
+      return true;
+    } catch {
+      await this.prisma.passwordResetToken.updateMany({
+        where: {
+          tokenHash,
+          usedAt: null,
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+      return false;
+    }
+  }
+
+  private async resetPassword(
+    accountType: 'company' | 'platform',
+    token: string,
+    password: string,
+  ): Promise<{
+    email: string;
+    name: string;
+    company?: {
+      name: string;
+      users: { name: string; email: string }[];
+    };
+  }> {
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const account = await this.prisma.$transaction(async (tx) => {
+      const reset = await tx.passwordResetToken.findUnique({
+        where: { tokenHash },
+      });
+      if (
+        !reset ||
+        reset.usedAt ||
+        reset.revokedAt ||
+        reset.expiresAt <= new Date() ||
+        (accountType === 'company' ? !reset.companyUserId : !reset.platformUserId)
+      ) {
+        throw new BadRequestException('Reset token is invalid or expired');
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      let account: {
+        email: string;
+        name: string;
+        company?: {
+          name: string;
+          users: { name: string; email: string }[];
+        };
+      } | null = null;
+      if (accountType === 'company' && reset.companyUserId) {
+        account = await tx.companyUser.update({
+          where: { id: reset.companyUserId },
+          data: { passwordHash },
+          select: {
+            email: true,
+            name: true,
+            company: {
+              select: {
+                name: true,
+                users: {
+                  where: { role: 'OWNER', isActive: true },
+                  select: { name: true, email: true },
+                },
+              },
+            },
+          },
+        });
+        await tx.refreshSession.updateMany({
+          where: { companyUserId: reset.companyUserId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      } else if (accountType === 'platform' && reset.platformUserId) {
+        account = await tx.platformUser.update({
+          where: { id: reset.platformUserId },
+          data: { passwordHash },
+          select: { email: true, name: true },
+        });
+        await tx.refreshSession.updateMany({
+          where: { platformUserId: reset.platformUserId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      await tx.passwordResetToken.update({
+        where: { id: reset.id },
+        data: { usedAt: new Date(), revokedAt: new Date() },
+      });
+      if (!account) throw new BadRequestException('Reset token is invalid or expired');
+      return account;
+    });
+    return account;
+  }
+
+  private async notifyCompanyOwnersPasswordChanged(
+    company: {
+      name: string;
+      users: { name: string; email: string }[];
+    },
+    accountEmail: string,
+    accountName: string,
+  ) {
+    await Promise.all(
+      company.users
+        .filter((owner) => owner.email !== accountEmail)
+        .map((owner) =>
+          this.emailService.sendCompanyActivityEmail({
+            email: owner.email,
+            name: owner.name,
+            companyName: company.name,
+            activity: 'user-password-changed',
+            details: `${accountName} (${accountEmail})`,
+          }),
+        ),
+    );
   }
 
   private async createCompanyTokens(

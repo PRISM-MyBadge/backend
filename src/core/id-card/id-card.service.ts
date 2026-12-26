@@ -21,6 +21,8 @@ import {
 import { getPagination } from '../../common/utils/pagination.util.js';
 import type { PaginatedResponse } from '../../common/types/paginated-response.type.js';
 import { RevokeIdCardDto } from './dto/revoke-id-card.dto.js';
+import { EmailService } from '../email/email.service.js';
+import { CompanyUserRole } from '../../generated/prisma/enums.js';
 
 @Injectable()
 export class IdCardService {
@@ -29,6 +31,7 @@ export class IdCardService {
     private readonly configService: ConfigService,
     private readonly tokenService: IdCardTokenService,
     private readonly qrCodeService: QrCodeService,
+    private readonly emailService: EmailService,
   ) {}
 
   private async generateUniqueToken(
@@ -124,7 +127,8 @@ export class IdCardService {
       throw new BadRequestException('Employee already has an active ID card');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const notificationContext = await this.getCompanyNotificationContext(companyId);
+    const card = await this.prisma.$transaction(async (tx) => {
       const verificationToken = await this.generateUniqueToken(tx);
 
       const card = await tx.idCard.create({
@@ -158,6 +162,11 @@ export class IdCardService {
 
       return card;
     });
+    await this.notifyCompanyOwners(
+      notificationContext,
+      'id-card-issued',
+    );
+    return card;
   }
 
   async findOne(companyId: string, id: string) {
@@ -320,7 +329,8 @@ export class IdCardService {
     id: string,
     dto: RevokeIdCardDto,
   ): Promise<unknown> {
-    return this.prisma.$transaction(async (tx) => {
+    const notificationContext = await this.getCompanyNotificationContext(companyId);
+    const card = await this.prisma.$transaction(async (tx) => {
       const card = await tx.idCard.findFirst({
         where: {
           id,
@@ -376,6 +386,11 @@ export class IdCardService {
 
       return updatedCard;
     });
+    await this.notifyCompanyOwners(
+      notificationContext,
+      'id-card-revoked',
+    );
+    return card;
   }
 
   async reissue(
@@ -383,7 +398,8 @@ export class IdCardService {
     performedBy: string,
     id: string,
   ): Promise<unknown> {
-    return this.prisma.$transaction(async (tx) => {
+    const notificationContext = await this.getCompanyNotificationContext(companyId);
+    const card = await this.prisma.$transaction(async (tx) => {
       const oldCard = await tx.idCard.findFirst({
         where: {
           id,
@@ -412,6 +428,8 @@ export class IdCardService {
         select: {
           id: true,
           status: true,
+          employeeId: true,
+          fullName: true,
         },
       });
 
@@ -483,6 +501,11 @@ export class IdCardService {
 
       return newCard;
     });
+    await this.notifyCompanyOwners(
+      notificationContext,
+      'id-card-reissued',
+    );
+    return card;
   }
 
   async reactivate(
@@ -490,7 +513,8 @@ export class IdCardService {
     performedBy: string,
     id: string,
   ): Promise<unknown> {
-    return this.prisma.$transaction(async (tx) => {
+    const notificationContext = await this.getCompanyNotificationContext(companyId);
+    const card = await this.prisma.$transaction(async (tx) => {
       const card = await tx.idCard.findFirst({
         where: {
           id,
@@ -519,6 +543,8 @@ export class IdCardService {
         select: {
           id: true,
           status: true,
+          employeeId: true,
+          fullName: true,
         },
       });
 
@@ -604,6 +630,11 @@ export class IdCardService {
 
       return reactivatedCard;
     });
+    await this.notifyCompanyOwners(
+      notificationContext,
+      'id-card-reactivated',
+    );
+    return card;
   }
 
   async findHistory(companyId: string, id: string) {
@@ -680,5 +711,45 @@ export class IdCardService {
       verificationUrl,
       qrCode,
     };
+  }
+
+  private async notifyCompanyOwners(
+    company: {
+      name: string;
+      users: { name: string; email: string }[];
+    },
+    activity:
+      | 'id-card-issued'
+      | 'id-card-revoked'
+      | 'id-card-reissued'
+      | 'id-card-reactivated',
+    details?: string,
+  ) {
+    await Promise.all(
+      company.users.map((owner) =>
+        this.emailService.sendCompanyActivityEmail({
+          email: owner.email,
+          name: owner.name,
+          companyName: company.name,
+          activity,
+          details,
+        }),
+      ),
+    );
+  }
+
+  private async getCompanyNotificationContext(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        name: true,
+        users: {
+          where: { role: CompanyUserRole.OWNER, isActive: true },
+          select: { name: true, email: true },
+        },
+      },
+    });
+    if (!company) throw new NotFoundException('Company not found');
+    return company;
   }
 }

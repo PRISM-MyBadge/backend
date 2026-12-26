@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
 
@@ -8,10 +8,13 @@ import { ReservedSlugService } from './services/reserved-slug.service.js';
 import { normalizeSlug } from './utils/slug.util.js';
 
 import * as bcrypt from 'bcrypt';
+import { LocalFileStorageService } from '../../common/storage/local-file.storage.js';
+import { EmailService } from '../email/email.service.js';
 
 import {
   CompanyStatus,
   ScreeningStatus,
+  CompanyUserRole,
 } from '../../generated/prisma/client.js';
 
 @Injectable()
@@ -20,7 +23,107 @@ export class CompanyService {
     private readonly prisma: PrismaService,
     private readonly reservedSlugService: ReservedSlugService,
     private readonly protectedTermService: ProtectedTermService,
+    private readonly fileStorage: LocalFileStorageService,
+    private readonly emailService: EmailService,
   ) {}
+
+  async getProfile(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        email: true,
+        phone: true,
+        website: true,
+        logoUrl: true,
+        status: true,
+        screeningStatus: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    if (!company) throw new NotFoundException('Company not found');
+    return company;
+  }
+
+  async updateProfile(companyId: string, dto: {
+    name?: string;
+    email?: string | null;
+    phone?: string | null;
+    website?: string | null;
+  }) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        id: true,
+        name: true,
+        users: {
+          where: { role: CompanyUserRole.OWNER, isActive: true },
+          select: { name: true, email: true },
+        },
+      },
+    });
+    if (!company) throw new NotFoundException('Company not found');
+    const updatedCompany = await this.prisma.company.update({
+      where: { id: companyId },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.email !== undefined
+          ? { email: dto.email?.trim().toLowerCase() || null }
+          : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone?.trim() || null } : {}),
+        ...(dto.website !== undefined
+          ? { website: dto.website?.trim() || null }
+          : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        email: true,
+        phone: true,
+        website: true,
+        logoUrl: true,
+        status: true,
+        screeningStatus: true,
+        updatedAt: true,
+      },
+    });
+    await Promise.all(
+      company.users.map((owner) =>
+        this.emailService.sendCompanyActivityEmail({
+          email: owner.email,
+          name: owner.name,
+          companyName: updatedCompany.name,
+          activity: 'company-profile-updated',
+        }),
+      ),
+    );
+    return updatedCompany;
+  }
+
+  async updateLogo(companyId: string, file: Express.Multer.File) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) throw new NotFoundException('Company not found');
+
+    const logoUrl = await this.fileStorage.saveCompanyLogo(companyId, file);
+    const updateCompany = () => this.prisma.company.update({
+      where: { id: companyId },
+      data: { logoUrl },
+      select: { id: true, name: true, logoUrl: true, updatedAt: true },
+    });
+    let updatedCompany: Awaited<ReturnType<typeof updateCompany>>;
+    try {
+      updatedCompany = await updateCompany();
+    } catch (error) {
+      await this.fileStorage.deleteFile(logoUrl);
+      throw error;
+    }
+    await this.fileStorage.deleteFile(company.logoUrl);
+    return updatedCompany;
+  }
 
   async register(createCompanyDto: CreateCompanyDto) {
     const slug = normalizeSlug(createCompanyDto.slug);
@@ -90,6 +193,13 @@ export class CompanyService {
         company,
         companyUser,
       };
+    });
+
+    await this.emailService.sendCompanyLifecycleEmail({
+      email: result.companyUser.email,
+      name: result.companyUser.name,
+      companyName: result.company.name,
+      status: 'received',
     });
 
     return {
