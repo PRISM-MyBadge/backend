@@ -16,6 +16,7 @@ import { PlatformOwnerGuard } from '../auth/guards/platform-owner.guard.js';
 import { PlatformService } from './platform.service.js';
 import { ReviewCompanyDto } from './dto/review-company.dto.js';
 import { SuspendCompanyDto } from './dto/suspend-company.dto.js';
+import { UpdatePlatformProfileDto } from './dto/update-platform-profile.dto.js';
 
 @Controller('platform')
 @UseGuards(PlatformJwtAuthGuard, PlatformOwnerGuard)
@@ -25,6 +26,19 @@ export class PlatformController {
   @Get('me')
   async getCurrentUser(@CurrentUser() user: AuthenticatedUser) {
     return this.platformService.getCurrentUser(user.id);
+  }
+
+  @Get('profile')
+  async getProfile(@CurrentUser() user: AuthenticatedUser) {
+    return this.platformService.getCurrentUser(user.id);
+  }
+
+  @Patch('profile')
+  async updateProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdatePlatformProfileDto,
+  ) {
+    return this.platformService.updateProfile(user.id, dto);
   }
 
   @Get('companies')

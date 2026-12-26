@@ -38,6 +38,7 @@ export class CompanyJwtStrategy extends PassportStrategy(
         id: true,
         companyId: true,
         role: true,
+        isActive: true,
         company: {
           select: {
             status: true,
@@ -57,6 +58,10 @@ export class CompanyJwtStrategy extends PassportStrategy(
 
     if (!companyUser) {
       throw new UnauthorizedException('Company user no longer exists');
+    }
+
+    if (!companyUser.isActive) {
+      throw new UnauthorizedException('Company user account is inactive');
     }
 
     if (companyUser.companyId !== payload.companyId) {

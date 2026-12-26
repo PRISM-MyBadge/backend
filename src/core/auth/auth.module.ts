@@ -11,12 +11,14 @@ import { PlatformOwnerGuard } from './guards/platform-owner.guard.js';
 import { CompanyJwtAuthGuard } from './guards/company-jwt-auth.guard.js';
 import { CompanyJwtStrategy } from './strategies/company-jwt.strategy.js';
 import { CompanyRoleGuard } from './guards/company-role.guard.js';
+import { EmailModule } from '../email/email.module.js';
 
 import type { StringValue } from 'ms';
 
 @Module({
   imports: [
     PassportModule,
+    EmailModule,
 
     JwtModule.registerAsync({
       imports: [ConfigModule],

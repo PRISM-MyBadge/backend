@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
 
@@ -8,6 +8,7 @@ import { ReservedSlugService } from './services/reserved-slug.service.js';
 import { normalizeSlug } from './utils/slug.util.js';
 
 import * as bcrypt from 'bcrypt';
+import { LocalFileStorageService } from '../../common/storage/local-file.storage.js';
 
 import {
   CompanyStatus,
@@ -20,7 +21,73 @@ export class CompanyService {
     private readonly prisma: PrismaService,
     private readonly reservedSlugService: ReservedSlugService,
     private readonly protectedTermService: ProtectedTermService,
+    private readonly fileStorage: LocalFileStorageService,
   ) {}
+
+  async getProfile(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        email: true,
+        phone: true,
+        website: true,
+        logoUrl: true,
+        status: true,
+        screeningStatus: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    if (!company) throw new NotFoundException('Company not found');
+    return company;
+  }
+
+  async updateProfile(companyId: string, dto: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    website?: string;
+  }) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) throw new NotFoundException('Company not found');
+    return this.prisma.company.update({
+      where: { id: companyId },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.email !== undefined ? { email: dto.email.trim().toLowerCase() } : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone.trim() } : {}),
+        ...(dto.website !== undefined ? { website: dto.website.trim() } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        email: true,
+        phone: true,
+        website: true,
+        logoUrl: true,
+        status: true,
+        screeningStatus: true,
+        updatedAt: true,
+      },
+    });
+  }
+
+  async updateLogo(companyId: string, file: Express.Multer.File) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) throw new NotFoundException('Company not found');
+
+    const logoUrl = await this.fileStorage.saveCompanyLogo(companyId, file);
+    await this.fileStorage.deleteFile(company.logoUrl);
+    return this.prisma.company.update({
+      where: { id: companyId },
+      data: { logoUrl },
+      select: { id: true, name: true, logoUrl: true, updatedAt: true },
+    });
+  }
 
   async register(createCompanyDto: CreateCompanyDto) {
     const slug = normalizeSlug(createCompanyDto.slug);

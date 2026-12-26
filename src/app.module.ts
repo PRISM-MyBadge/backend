@@ -10,6 +10,7 @@ import { CompanyModule } from './core/company/company.module.js';
 import { EmployeeModule } from './core/employee/employee.module.js';
 import { IdCardModule } from './core/id-card/id-card.module.js';
 import { VerificationModule } from './core/verification/verification.module.js';
+import { CompanyUserModule } from './core/company-user/company-user.module.js';
 
 @Module({
   imports: [
@@ -36,6 +37,14 @@ import { VerificationModule } from './core/verification/verification.module.js';
         FRONTEND_URL: Joi.string().uri().required(),
         APP_BASE_DOMAIN: Joi.string().required(),
 
+        MAIL_HOST: Joi.string().hostname().required(),
+        MAIL_PORT: Joi.number().port().required(),
+        MAIL_SECURE: Joi.boolean().truthy('true').falsy('false').required(),
+        MAIL_USER: Joi.string().email().required(),
+        MAIL_PASSWORD: Joi.string().min(1).required(),
+        MAIL_FROM_NAME: Joi.string().min(1).max(100).required(),
+        MAIL_FROM_EMAIL: Joi.string().email().required(),
+
         PAGINATION_DEFAULT_PAGE: Joi.number().integer().min(1).default(1),
 
         PAGINATION_DEFAULT_LIMIT: Joi.number().integer().min(1).default(20),
@@ -52,6 +61,7 @@ import { VerificationModule } from './core/verification/verification.module.js';
     EmployeeModule,
     IdCardModule,
     VerificationModule,
+    CompanyUserModule,
   ],
 })
 export class AppModule {}

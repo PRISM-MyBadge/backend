@@ -57,6 +57,37 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Password-reset email delivery
+
+Password-reset messages are sent through Gmail SMTP. Configure these variables
+in the backend environment before starting the application:
+
+```dotenv
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_SECURE=false
+MAIL_USER=your-google-account@gmail.com
+MAIL_PASSWORD=your-google-app-password
+MAIL_FROM_NAME=PRISM
+MAIL_FROM_EMAIL=your-google-account@gmail.com
+```
+
+Use a Google App Password generated for an account with 2-Step Verification
+enabled; do not use the account's regular password. Gmail normally requires the
+`MAIL_FROM_EMAIL` address to match the authenticated `MAIL_USER`. Port 465 uses
+`MAIL_SECURE=true`; port 587 uses `MAIL_SECURE=false`.
+
+`FRONTEND_URL` must be the frontend origin. It is used to build the company or
+platform reset URL. To verify delivery safely, use a controlled test account
+whose email is owned by your team and submit its address to the corresponding
+forgot-password endpoint. The API response is intentionally generic and does
+not confirm delivery or disclose whether an account exists. SMTP failures are
+logged without recipient addresses or reset tokens, and the newly issued token
+is revoked if its email cannot be sent.
+
+Never commit real credentials or share reset links. `.env.example` contains
+placeholders only.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

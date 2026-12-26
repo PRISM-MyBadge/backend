@@ -17,6 +17,22 @@ import type { ReviewCompanyDto } from './dto/review-company.dto.js';
 export class PlatformService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async updateProfile(userId: string, dto: { name?: string }) {
+    const user = await this.prisma.platformUser.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Platform user not found');
+    return this.prisma.platformUser.update({
+      where: { id: userId },
+      data: dto.name !== undefined ? { name: dto.name.trim() } : {},
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        updatedAt: true,
+      },
+    });
+  }
+
   async getCurrentUser(userId: string) {
     const user = await this.prisma.platformUser.findUnique({
       where: {
