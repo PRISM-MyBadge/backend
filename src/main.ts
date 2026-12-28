@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import helmet from 'helmet';
+// import helmet from 'helmet';
 
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
@@ -20,7 +20,7 @@ async function bootstrap() {
   app.setGlobalPrefix('api');
 
   // Security headers
-  app.use(helmet());
+  // app.use(helmet());
 
   // Request validation
   app.useGlobalPipes(
